@@ -37,6 +37,10 @@ The three original identities are Ivory & Form, Petal & Thread, Aisle / Archive.
 - Admin uses a clearly labelled local sample password, HttpOnly sessions,
   loopback binding, origin checks, and validated mutations. It is not production
   auth or a real WordPress installation. Preserve these boundaries.
+- The hosted studio has a separate generated high-entropy password, Secure
+  HttpOnly sessions stored as hashes in D1, rate limits, and strict origin checks.
+  Never enable the local sample password on hosted endpoints. D1 holds hosted
+  content, not authoritative stock; public enquiry submissions remain disabled.
 - Tests must use explicit TestInventory; normal runtime always uses the remote
   adapter. Never make automated tests mutate the real inventory service.
 - Do not blindly force audit "fixes" that downgrade frameworks or replace

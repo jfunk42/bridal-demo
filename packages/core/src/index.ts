@@ -6,7 +6,7 @@ export const storefronts = ["remix", "nuxt", "next"] as const;
 
 export function storefrontLinks(publicDemo = false) {
   return publicDemo
-    ? { remix: "/bridal/remix/", nuxt: "/bridal/nuxt/", next: "/bridal/next/", studio: null }
+    ? { remix: "/bridal/remix/", nuxt: "/bridal/nuxt/", next: "/bridal/next/", studio: "/bridal/next/admin/" }
     : { remix: "http://localhost:3000", nuxt: "http://localhost:3001", next: "http://localhost:3002", studio: "http://localhost:3002/admin" };
 }
 

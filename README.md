@@ -129,22 +129,48 @@ genuine Remix SSR, Nuxt/Nitro SSR, and Next Pages Router SSR:
 | Nuxt | https://demo.jfunk42.com/bridal/nuxt/ |
 | Next | https://demo.jfunk42.com/bridal/next/ |
 
-These are **read-only public previews**, not public deployments of the local
-sample-password studio. Browsing, filtering, favorites, gown details and the bag
-work; enquiry submissions and all studio/admin mutations remain local. The
-public API rejects writes, and the Next admin page is unavailable in public
-builds, including through its direct Worker URL. Requests are rate-limited.
+The storefronts are **read-only public previews**. Browsing, filtering,
+favorites, gown details and the bag work; public enquiry submissions remain
+disabled. The hosted studio is at
+**https://demo.jfunk42.com/bridal/next/admin/** and requires a separately generated
+high-entropy password. The local sample password does not work on the hosted
+studio. All hosted content and inventory mutations require an authenticated
+session and a same-origin request, including through direct Worker URLs.
+Requests and login attempts are rate-limited.
 The framework dependency advisories described above still apply; do not treat
-these previews as a production retail or authentication system.
+this shared-password demo as a production retail or identity system.
 
-Public product content/settings come from the committed `deployment/catalog.ts`
-snapshot. With the local API running, `npm run catalog:export` refreshes this
-snapshot from the current published catalog. Local studio edits do not propagate
-to the public preview until re-exported and deployed. Stock and inventory
-versions are always overwritten by a live, validated remote inventory read:
-the snapshot is never a stock fallback.
+Hosted product content/settings persist in the dedicated `bridal-catalog` D1
+SQLite database, independently from the local `.data/bridal.sqlite` database.
+Hosted studio edits appear on all three public storefronts on reload; no
+redeploy is needed. The committed `deployment/catalog.ts` snapshot initializes
+an empty hosted database only and never overwrites existing hosted content.
+`npm run catalog:export` refreshes that initial-content snapshot from the local
+published catalog, not an already initialized hosted catalog. Stock and
+inventory versions always come from live, validated remote inventory reads;
+neither SQLite nor the snapshot is a stock fallback. Local and hosted studios
+share remote stock but not content or enquiries.
 
-`npm run deploy` builds and publishes the four new application/API Workers, then
+`npm run admin:provision` creates/migrates the dedicated D1 database, initializes
+content only if needed, and generates a 256-bit admin password in
+`~/.config/cloudflare/bridal-admin.env` with owner-only permissions. The password
+is never printed or committed. Only its SHA-256 hash is uploaded as a server-side
+Worker secret; hashing is appropriate here because the generated password
+already has 256 bits of random entropy. Use a password manager to save it:
+
+```sh
+cat ~/.config/cloudflare/bridal-admin.env
+```
+
+Hosted sessions use random 256-bit tokens whose hashes are stored in D1, expire
+after eight hours, and use Secure, HttpOnly, SameSite=Strict cookies. Logout
+revokes the server-side session. Provisioning (also run during deployment)
+revokes existing hosted sessions. To rotate the password, replace its value in
+the external file with another cryptographically generated 32-byte base64url
+value, then run `npm run admin:provision`. Never use the local sample password.
+
+`npm run deploy` provisions the hosted database/login, builds and publishes the
+four application/API Workers, then
 the `/bridal/*` router. It reads Cloudflare credentials from
 `~/.config/cloudflare/api.env` (`CLOUDFLARE_ACCOUNT_ID`,
 `CLOUDFLARE_API_TOKEN`), and the inventory credential from the same external file
@@ -152,4 +178,4 @@ used by the local API (`INVENTORY_ENV_FILE` is respected). The inventory token i
 uploaded only as a secret on the server-side catalog Worker, never as a public
 build variable. The existing inventory Worker and its domain mapping are not
 modified. Deployment requires permissions to publish Workers, set Worker
-secrets, and manage routes on the existing zone.
+secrets, manage D1 databases, and manage routes on the existing zone.

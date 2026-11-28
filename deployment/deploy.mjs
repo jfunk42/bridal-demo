@@ -28,6 +28,7 @@ function wrangler(args, config, input) {
   run(["exec", "-w", "@bridal-demo/next", "--", "wrangler", ...args, "--config", resolve(config)], input);
 }
 
+run(["run", "admin:provision"]);
 wrangler(["deploy"], "deployment/api.wrangler.jsonc");
 wrangler(["secret", "put", "INVENTORY_API_TOKEN"], "deployment/api.wrangler.jsonc", process.env.INVENTORY_API_TOKEN);
 run(["run", "build", "-w", "@bridal-demo/remix"]);

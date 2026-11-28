@@ -1,15 +1,27 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { TestInventory } from "../apps/api/src/test-inventory.ts";
 import { InventoryError } from "../apps/api/src/inventory.ts";
 import snapshot from "./catalog.ts";
 import { createPublicApi } from "./api.ts";
 import router from "./router.ts";
+import { testDatabase } from "./test-database.ts";
 
 const RATE_LIMIT = { limit: async () => ({ success: true }) };
-const env = { RATE_LIMIT, INVENTORY_API_TOKEN: "test-only" };
+const password = "hosted-test-credential-never-live";
+function environment(t: TestContext) {
+  const { DB, close } = testDatabase();
+  t.after(close);
+  return {
+    DB, RATE_LIMIT, LOGIN_RATE_LIMIT: RATE_LIMIT, INVENTORY_API_TOKEN: "test-only",
+    ADMIN_PASSWORD_HASH: createHash("sha256").update(password).digest("hex")
+  };
+}
+const origin = { Origin: "https://demo.jfunk42.com" };
 
-test("public catalog reads inventory and never exposes local mutations", async () => {
+test("public catalog reads inventory and requires authentication for mutations", async t => {
+  const env = environment(t);
   const inventory = new TestInventory(snapshot.products.map(product => ({ ...product, stock: 23 })));
   const api = createPublicApi(() => inventory);
   const response = await api.fetch(new Request("https://example.test/bridal/api/wp-json/bridal/v1/catalog"), env);
@@ -17,13 +29,14 @@ test("public catalog reads inventory and never exposes local mutations", async (
   const catalog = await response.json();
   assert.equal(catalog.products.length, 8);
   assert.ok(catalog.products.every((product: { stock: number }) => product.stock === 23));
-  const mutation = await api.fetch(new Request("https://example.test/bridal/api/wp-json/bridal/v1/orders", { method: "POST" }), env);
-  assert.equal(mutation.status, 405);
+  const mutation = await api.fetch(new Request("https://example.test/bridal/api/wp-json/bridal/v1/orders", { method: "POST", headers: origin }), env);
+  assert.equal(mutation.status, 401);
   const session = await api.fetch(new Request("https://example.test/bridal/api/wp-json/bridal/v1/session"), env);
-  assert.equal(session.status, 404);
+  assert.deepEqual(await session.json(), { authenticated: false });
 });
 
-test("public catalog fails explicitly when live inventory fails or requests are limited", async () => {
+test("public catalog fails explicitly when live inventory fails or requests are limited", async t => {
+  const env = environment(t);
   const inventory = new TestInventory(snapshot.products);
   inventory.catalog = async () => { throw new InventoryError("Inventory unavailable"); };
   const api = createPublicApi(() => inventory);
@@ -35,7 +48,7 @@ test("public catalog fails explicitly when live inventory fails or requests are 
   assert.equal(limited.status, 429);
 });
 
-test("router preserves framework subpaths and blocks admin and public writes", async () => {
+test("router preserves framework and admin subpaths and passes only API mutations", async () => {
   const service = { fetch: async (request: Request) => new Response(new URL(request.url).pathname) };
   const env = { REMIX: service, NUXT: service, NEXT: service, CATALOG: service, RATE_LIMIT };
   for (const framework of ["remix", "nuxt", "next"]) {
@@ -44,7 +57,67 @@ test("router preserves framework subpaths and blocks admin and public writes", a
     assert.equal(await response.text(), path);
     assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
   }
-  assert.equal((await router.fetch(new Request("https://example.test/bridal/next/admin"), env)).status, 404);
-  assert.equal((await router.fetch(new Request("https://example.test/bridal/api/orders", { method: "POST" }), env)).status, 405);
+  assert.equal((await router.fetch(new Request("https://example.test/bridal/next/admin"), env)).status, 200);
+  assert.equal((await router.fetch(new Request("https://example.test/bridal/api/orders", { method: "POST" }), env)).status, 200);
+  assert.equal((await router.fetch(new Request("https://example.test/bridal/next/admin", { method: "POST" }), env)).status, 405);
   assert.equal((await router.fetch(new Request("https://example.test/inventory_api/"), env)).status, 404);
+  const redirect = await router.fetch(new Request("http://example.test/bridal/next/admin/"), env);
+  assert.equal(redirect.status, 308);
+  assert.equal(redirect.headers.get("location"), "https://example.test/bridal/next/admin/");
+});
+
+test("hosted login rejects the sample password, limits attempts and requires same-origin writes", async t => {
+  const env = environment(t);
+  const api = createPublicApi(() => new TestInventory(snapshot.products));
+  const request = (value: string, headers = origin) => new Request("https://example.test/bridal/api/wp-json/bridal/v1/session", {
+    method: "POST", headers, body: JSON.stringify({ password: value })
+  });
+  assert.equal((await api.fetch(request("local-demo"), env)).status, 401);
+  assert.equal((await api.fetch(request(password, { Origin: "https://untrusted.test" }), env)).status, 403);
+  assert.equal((await api.fetch(request(password, { Origin: "" }), env)).status, 403);
+  assert.equal((await api.fetch(request(password), {
+    ...env, LOGIN_RATE_LIMIT: { limit: async () => ({ success: false }) }
+  })).status, 429);
+});
+
+test("hosted sessions authorize persistent content, protect stock versions and revoke on logout", async t => {
+  const env = environment(t);
+  const inventory = new TestInventory(snapshot.products);
+  const api = createPublicApi(() => inventory);
+  const base = "https://example.test/bridal/api/wp-json/bridal/v1";
+  const login = await api.fetch(new Request(`${base}/session`, {
+    method: "POST", headers: origin, body: JSON.stringify({ password })
+  }), env);
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get("set-cookie")!;
+  assert.match(cookie, /Secure; HttpOnly; SameSite=Strict; Path=\/bridal\/api/);
+  const headers = { ...origin, Cookie: cookie.split(";")[0] };
+  const settings = { ...snapshot.settings, collectionTitle: "Hosted collection edit" };
+  assert.equal((await api.fetch(new Request(`${base}/settings`, {
+    method: "PATCH", headers, body: JSON.stringify(settings)
+  }), env)).status, 200);
+  const catalog = await (await api.fetch(new Request(`${base}/catalog`), env)).json();
+  assert.equal(catalog.settings.collectionTitle, settings.collectionTitle);
+  const update = await api.fetch(new Request(`${base}/products/p-alba`, {
+    method: "PATCH", headers, body: JSON.stringify({ stock: 7, inventoryVersion: 999 })
+  }), env);
+  assert.equal(update.status, 409);
+  const invalid = await api.fetch(new Request(`${base}/settings`, {
+    method: "PATCH", headers, body: JSON.stringify({ ...settings, shippingDays: -1 })
+  }), env);
+  assert.equal(invalid.status, 400);
+  const draft = await api.fetch(new Request(`${base}/products/p-alba`, {
+    method: "PATCH", headers, body: JSON.stringify({ name: "Hosted draft Alba", published: false })
+  }), env);
+  assert.equal(draft.status, 200);
+  const published = await (await api.fetch(new Request(`${base}/catalog`), env)).json();
+  assert.equal(published.products.some((product: { id: string }) => product.id === "p-alba"), false);
+  const protectedProducts = await (await api.fetch(new Request(`${base}/products`, { headers }), env)).json();
+  assert.ok(protectedProducts.some((product: { name: string }) => product.name === "Hosted draft Alba"));
+  assert.equal((await api.fetch(new Request(`${base}/products/p-alba`, { method: "DELETE", headers }), env)).status, 200);
+  assert.equal((await inventory.catalog([snapshot.products[0]]))[0].stock, snapshot.products[0].stock);
+  const signout = await api.fetch(new Request(`${base}/session`, { method: "DELETE", headers }), env);
+  assert.equal(signout.status, 200);
+  assert.deepEqual(await (await api.fetch(new Request(`${base}/session`, { headers }), env)).json(), { authenticated: false });
+  assert.equal((await api.fetch(new Request(`${base}/products`, { headers }), env)).status, 401);
 });

@@ -3,10 +3,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { initialSettings, seedProducts, type CartItem, type Order, type Product, type Settings } from "@bridal-demo/core";
-
-export class InputError extends Error {
-  status = 400;
-}
+import { InputError } from "./schemas.ts";
+export { InputError } from "./schemas.ts";
 
 export class Store {
   db: DatabaseSync;

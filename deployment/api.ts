@@ -1,52 +1,138 @@
+import { randomUUID } from "node:crypto";
 import { API_PATH, seedProducts, type Catalog } from "@bridal-demo/core";
 import { dressArt } from "../apps/api/src/art.ts";
 import { InventoryError, RemoteInventory, type InventoryGateway } from "../apps/api/src/inventory.ts";
-import snapshot from "./catalog.ts";
+import { InputError, loginSchema, orderStatusSchema, productSchema, productUpdateSchema, settingsSchema } from "../apps/api/src/schemas.ts";
+import { HostedStore, type Database } from "./hosted-store.ts";
+import { HostedAuth } from "./hosted-auth.ts";
 
 export interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 interface Env {
   INVENTORY_API_TOKEN: string;
+  ADMIN_PASSWORD_HASH: string;
+  DB: Database;
   RATE_LIMIT: RateLimiter;
+  LOGIN_RATE_LIMIT: RateLimiter;
+}
+
+async function readJson(request: Request): Promise<unknown> {
+  if (!request.body) throw new InputError("Request must contain valid JSON.");
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.length;
+    if (length > 65536) {
+      await reader.cancel();
+      throw new InputError("Request is too large.");
+    }
+    chunks.push(value);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString()); }
+  catch { throw new InputError("Request must contain valid JSON."); }
 }
 
 export function createPublicApi(inventory: (env: Env) => InventoryGateway = env =>
   new RemoteInventory("https://demo.jfunk42.com/inventory_api/", env.INVENTORY_API_TOKEN)) {
   return {
     async fetch(request: Request, env: Env) {
-      const json = (body: unknown, status = 200) => Response.json(body, {
-        status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+      const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(body, {
+        status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers }
       });
-      const path = new URL(request.url).pathname;
-      if (request.method !== "GET") return json({ error: "This public preview is read-only." }, 405);
+      const url = new URL(request.url);
+      if (url.protocol !== "https:") return json({ error: "HTTPS is required." }, 403);
+      const path = url.pathname;
       if (request.headers.has("origin") && request.headers.get("origin") !== "https://demo.jfunk42.com") {
         return json({ error: "This origin is not allowed." }, 403);
       }
+      if (request.method !== "GET" && request.headers.get("origin") !== "https://demo.jfunk42.com") {
+        return json({ error: "A same-origin request is required." }, 403);
+      }
       if (!path.startsWith("/bridal/api/")) return json({ error: "Route not found." }, 404);
       const route = path.slice("/bridal/api".length);
-      if (route.startsWith("/media/") && route.endsWith(".svg")) {
-        const id = route.slice(7, -4);
-        const study = /^study-([0-7])$/.exec(id);
-        const product = study ? seedProducts[Number(study[1])] : snapshot.products.find(product => product.id === id);
-        if (!product) return json({ error: "Artwork not found." }, 404);
-        return new Response(dressArt(product), {
-          headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff" }
-        });
-      }
-      if (route !== `${API_PATH}/catalog`) return json({ error: "Route not found." }, 404);
-      const { success } = await env.RATE_LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") || "server" });
-      if (!success) return json({ error: "Too many catalog requests. Please try again shortly." }, 429);
       try {
-        const catalog: Catalog = {
-          products: await inventory(env).catalog(snapshot.products),
-          settings: snapshot.settings
-        };
-        return json(catalog);
+        const store = new HostedStore(env.DB);
+        const auth = new HostedAuth(env.DB, env.ADMIN_PASSWORD_HASH);
+        if (request.method === "GET" && route.startsWith("/media/") && route.endsWith(".svg")) {
+          const id = route.slice(7, -4);
+          const study = /^study-([0-7])$/.exec(id);
+          const product = study ? seedProducts[Number(study[1])] : await store.product(id);
+          if (!product || (!study && !product.published && !await auth.authenticated(request))) return json({ error: "Artwork not found." }, 404);
+          return new Response(dressArt(product), {
+            headers: { "Content-Type": "image/svg+xml", "Cache-Control": product.published ? "public, max-age=60" : "private, no-store", "X-Content-Type-Options": "nosniff" }
+          });
+        }
+        const { success } = await env.RATE_LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") || "server" });
+        if (!success) return json({ error: "Too many requests. Please try again shortly." }, 429);
+        if (!route.startsWith(`${API_PATH}/`)) return json({ error: "Route not found." }, 404);
+        const endpoint = route.slice(API_PATH.length);
+        const method = request.method;
+        if (endpoint === "/session" && method === "GET") return json({ authenticated: await auth.authenticated(request) });
+        if (endpoint === "/session" && method === "POST") {
+          const attempt = await env.LOGIN_RATE_LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") || "unknown" });
+          if (!attempt.success) return json({ error: "Too many login attempts. Try again in a minute." }, 429);
+          const result = loginSchema.safeParse(await readJson(request));
+          if (!result.success) throw new InputError("Enter a valid studio password.");
+          const cookie = await auth.login(result.data.password);
+          return cookie
+            ? json({ authenticated: true }, 200, { "Set-Cookie": cookie })
+            : json({ error: "The studio password is incorrect." }, 401);
+        }
+        if (endpoint === "/session" && method === "DELETE") {
+          return json({ authenticated: false }, 200, { "Set-Cookie": await auth.logout(request) });
+        }
+        if (endpoint === "/catalog" && method === "GET") {
+          const catalog: Catalog = { products: await inventory(env).catalog(await store.products()), settings: await store.settings() };
+          return json(catalog);
+        }
+        if (!await auth.authenticated(request)) return json({ error: "Sign in to the studio to continue." }, 401);
+        if (endpoint === "/products" && method === "GET") return json(await inventory(env).catalog(await store.products(true)));
+        if (endpoint === "/products" && method === "POST") {
+          const result = productSchema.safeParse(await readJson(request));
+          if (!result.success) throw new InputError(result.error.issues[0].message);
+          const product = await inventory(env).create({ ...result.data, id: `p-${randomUUID()}` });
+          return json(await store.saveProduct(product), 201);
+        }
+        const productId = endpoint.match(/^\/products\/([^/]+)$/)?.[1];
+        if (productId && method === "PATCH") {
+          const previous = await store.product(productId);
+          if (!previous) return json({ error: "Gown not found." }, 404);
+          const result = productUpdateSchema.safeParse(await readJson(request));
+          if (!result.success) throw new InputError(result.error.issues[0].message);
+          const updated = { ...previous, ...result.data };
+          const product = result.data.stock === undefined
+            ? (await inventory(env).catalog([updated]))[0]
+            : await inventory(env).setStock(updated, result.data.stock, result.data.inventoryVersion);
+          return json(await store.saveProduct(product));
+        }
+        if (productId && method === "DELETE") {
+          return await store.deleteProduct(productId)
+            ? json({ deleted: true })
+            : json({ error: "Gown not found." }, 404);
+        }
+        if (endpoint === "/settings" && method === "PATCH") {
+          const result = settingsSchema.safeParse(await readJson(request));
+          if (!result.success) throw new InputError(result.error.issues[0].message);
+          return json(await store.saveSettings(result.data));
+        }
+        if (endpoint === "/orders" && method === "GET") return json(await store.orders());
+        const orderId = endpoint.match(/^\/orders\/([^/]+)$/)?.[1];
+        if (orderId && method === "PATCH") {
+          const result = orderStatusSchema.safeParse(await readJson(request));
+          if (!result.success) throw new InputError("Choose a valid enquiry status.");
+          const order = await store.updateOrder(orderId, result.data.status);
+          return order ? json(order) : json({ error: "Enquiry not found." }, 404);
+        }
+        return json({ error: "This public preview does not accept enquiries." }, 405);
       } catch (error) {
+        if (error instanceof InputError) return json({ error: error.message }, error.status);
         if (error instanceof InventoryError) return json({ error: error.message }, error.status);
-        console.error("Public catalog request failed:", error instanceof Error ? error.message : "Unknown error");
-        return json({ error: "The public catalog could not complete this request." }, 503);
+        console.error("Hosted API request failed:", error instanceof Error ? error.message : "Unknown error");
+        return json({ error: "The hosted service could not complete this request." }, 503);
       }
     }
   };

@@ -14,16 +14,17 @@ interface Env {
 export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url);
+    if (url.protocol !== "https:") {
+      url.protocol = "https:";
+      return Response.redirect(url.href, 308);
+    }
     if (url.pathname === "/bridal" || url.pathname === "/bridal/") {
       return Response.redirect(`${url.origin}/bridal/remix/`, 302);
     }
     const match = /^\/bridal\/(remix|nuxt|next|api)(?:\/|$)/.exec(url.pathname);
     if (!match) return new Response("Not found", { status: 404 });
-    if (request.method !== "GET" && request.method !== "HEAD") {
+    if (match[1] !== "api" && request.method !== "GET" && request.method !== "HEAD") {
       return new Response("This public preview is read-only.", { status: 405 });
-    }
-    if (/^\/bridal\/next\/admin(?:\/|$)/.test(url.pathname)) {
-      return new Response("Not found", { status: 404 });
     }
     const { success } = await env.RATE_LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") || "unknown" });
     if (!success) return new Response("Too many requests. Please try again shortly.", { status: 429 });

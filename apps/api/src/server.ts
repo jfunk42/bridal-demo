@@ -2,36 +2,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { z } from "zod";
-import { API_PATH, fabrics, seedProducts, silhouettes, storefronts } from "@bridal-demo/core";
+import { API_PATH, seedProducts } from "@bridal-demo/core";
 import { Store, InputError } from "./store.ts";
 import { dressArt } from "./art.ts";
 import { configuredInventory, InventoryError, type InventoryGateway } from "./inventory.ts";
-
-const productSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  description: z.string().trim().min(10).max(1500),
-  price: z.number().int().min(100).max(10000000),
-  compareAt: z.number().int().min(100).max(10000000).nullable(),
-  silhouette: z.enum(silhouettes), fabric: z.enum(fabrics),
-  sizes: z.array(z.string().trim().min(1).max(10)).min(1).max(30),
-  colors: z.array(z.string().trim().min(1).max(30)).min(1).max(12),
-  stock: z.number().int().min(0).max(10000),
-  readyToShip: z.boolean(), featured: z.boolean(), published: z.boolean(),
-  art: z.number().int().min(0).max(7)
-}).strict();
-const settingsSchema = z.object({
-  announcement: z.string().trim().min(1).max(180),
-  shippingDays: z.number().int().min(1).max(90),
-  collectionTitle: z.string().trim().min(1).max(80)
-}).strict();
-const orderSchema = z.object({
-  storefront: z.enum(storefronts),
-  items: z.array(z.object({
-    productId: z.string().max(80), size: z.string().max(10), color: z.string().max(30),
-    quantity: z.number().int().min(1).max(5)
-  }).strict()).min(1).max(20)
-}).strict();
+import { loginSchema, orderSchema, orderStatusSchema, productSchema, productUpdateSchema, settingsSchema } from "./schemas.ts";
 const hash = (value: string) => createHash("sha256").update(value).digest();
 
 export function createApp(store: Store, inventory: InventoryGateway, password = "local-demo") {
@@ -92,7 +67,7 @@ export function createApp(store: Store, inventory: InventoryGateway, password = 
         const address = req.socket.remoteAddress ?? "local";
         const attempt = attempts.get(address);
         if (attempt && attempt.until > Date.now() && attempt.count >= 10) return json(res, 429, { error: "Too many attempts. Try again in a minute." });
-        const result = z.object({ password: z.string().max(256) }).safeParse(await read(req));
+        const result = loginSchema.safeParse(await read(req));
         if (!result.success || !timingSafeEqual(hash(result.data.password), hash(password))) {
           attempts.set(address, { count: attempt && attempt.until > Date.now() ? attempt.count + 1 : 1, until: Date.now() + 60000 });
           return json(res, 401, { error: "The studio password is incorrect." });
@@ -128,7 +103,7 @@ export function createApp(store: Store, inventory: InventoryGateway, password = 
       if (productId && method === "PATCH") {
         const previous = store.product(productId);
         if (!previous) return json(res, 404, { error: "Gown not found." });
-        const result = productSchema.partial().extend({ inventoryVersion: z.number().int().positive().optional() }).safeParse(await read(req));
+        const result = productUpdateSchema.safeParse(await read(req));
         if (!result.success) throw new InputError(result.error.issues[0].message);
         const updated = { ...previous, ...result.data };
         const product = result.data.stock === undefined
@@ -149,7 +124,7 @@ export function createApp(store: Store, inventory: InventoryGateway, password = 
       if (route === "/orders" && method === "GET") return json(res, 200, store.orders());
       const orderId = route.match(/^\/orders\/([^/]+)$/)?.[1];
       if (orderId && method === "PATCH") {
-        const result = z.object({ status: z.enum(["new", "confirmed", "fulfilled", "cancelled"]) }).strict().safeParse(await read(req));
+        const result = orderStatusSchema.safeParse(await read(req));
         if (!result.success) throw new InputError("Choose a valid enquiry status.");
         const order = store.updateOrder(orderId, result.data.status);
         return json(res, order ? 200 : 404, order ?? { error: "Enquiry not found." });

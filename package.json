@@ -15,6 +15,7 @@
     "inventory:seed": "node --env-file-if-exists=.env apps/api/src/seed-inventory.ts",
     "check": "npm test && npm run lint && npm run typecheck",
     "catalog:export": "node deployment/export-catalog.mjs",
+    "admin:provision": "node deployment/provision-admin.mjs",
     "deploy": "node deployment/deploy.mjs"
   },
   "dependencies": {
