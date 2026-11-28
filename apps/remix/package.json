@@ -1,0 +1,27 @@
+{
+  "name": "@bridal-demo/remix",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "remix vite:dev --host 127.0.0.1 --port 3000",
+    "build": "remix vite:build",
+    "start": "HOST=127.0.0.1 PORT=3000 remix-serve ./build/server/index.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bridal-demo/core": "*",
+    "@bridal-demo/ui": "*",
+    "@remix-run/node": "^2.17.5",
+    "@remix-run/react": "^2.17.5",
+    "@remix-run/serve": "^2.17.5",
+    "isbot": "^4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@remix-run/cloudflare": "^2.17.5",
+    "@remix-run/dev": "^2.17.5",
+    "vite": "^6.4.6"
+  }
+}

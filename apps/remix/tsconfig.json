@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["@remix-run/node", "vite/client"] },
+  "include": ["app/**/*.ts", "app/**/*.tsx", "vite.config.ts"]
+}

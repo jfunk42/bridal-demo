@@ -1,0 +1,13 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "bridal-remix",
+  "main": "remix.mjs",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "../apps/remix/build/client", "binding": "ASSETS" },
+  "vars": {
+    "BRIDAL_PUBLIC": "1",
+    "API_SERVER_BASE": "https://bridal-catalog.jfunk42-demo.workers.dev/bridal/api",
+    "PUBLIC_API_BASE": "/bridal/api"
+  }
+}

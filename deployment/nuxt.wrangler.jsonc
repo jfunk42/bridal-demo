@@ -1,0 +1,11 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "bridal-nuxt",
+  "main": "../apps/nuxt/.output/server/index.mjs",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "../apps/nuxt/.output/public", "binding": "ASSETS" },
+  "vars": {
+    "NUXT_API_SERVER_BASE": "https://bridal-catalog.jfunk42-demo.workers.dev/bridal/api"
+  }
+}

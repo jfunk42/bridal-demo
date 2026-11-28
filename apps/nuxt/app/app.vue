@@ -1,0 +1,139 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { createError, useFetch, useRuntimeConfig } from "#imports";
+import {
+  API_PATH, api, defaultFilters, fabrics, filterProducts, money, productImage, silhouettes, storefrontLinks,
+  type CartItem, type Catalog, type Order, type Product
+} from "@bridal-demo/core";
+
+const config = useRuntimeConfig();
+const apiBase = String(config.public.apiBase);
+const publicDemo = config.public.publicDemo;
+const links = storefrontLinks(publicDemo);
+const catalogBase = import.meta.server ? String(config.apiServerBase) : apiBase;
+const { data: catalog, error: loadError } = await useFetch<Catalog>(`${catalogBase}${API_PATH}/catalog`, { key: "catalog" });
+if (loadError.value || !catalog.value) {
+  throw createError({ statusCode: 503, statusMessage: "The catalog is unavailable. Start the workspace API and refresh." });
+}
+const filters = reactive({ ...defaultFilters });
+const favorites = ref<string[]>([]);
+const cart = ref<CartItem[]>([]);
+const selected = ref<Product | null>(null);
+const size = ref("8");
+const color = ref("Ivory");
+const error = ref("");
+const notice = ref("");
+const busy = ref(false);
+const order = ref<Order | null>(null);
+const mobileFilters = ref(false);
+const hydrated = ref(false);
+const info = ref("");
+const detailDialog = ref<HTMLDialogElement | null>(null);
+const bagDialog = ref<HTMLDialogElement | null>(null);
+const infoDialog = ref<HTMLDialogElement | null>(null);
+const products = computed(() => filterProducts(catalog.value?.products ?? [], filters, favorites.value));
+const cartTotal = computed(() => cart.value.reduce((sum, item) => sum + (catalog.value?.products.find(product => product.id === item.productId)?.price ?? 0) * item.quantity, 0));
+const cartCount = computed(() => cart.value.reduce((sum, item) => sum + item.quantity, 0));
+
+onMounted(() => {
+  hydrated.value = true;
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem("bridal-favorites-atelier") ?? "[]");
+    if (Array.isArray(saved) && saved.every(item => typeof item === "string")) favorites.value = saved;
+    else notice.value = "Your saved list could not be read. You can start a new one.";
+  } catch { notice.value = "Favorites will last for this visit; browser storage is unavailable."; }
+});
+watch(selected, async value => {
+  await nextTick();
+  if (value && !detailDialog.value?.open) detailDialog.value?.showModal();
+  if (!value && detailDialog.value?.open) detailDialog.value.close();
+});
+function reset() { Object.assign(filters, defaultFilters); }
+function favorite(id: string) {
+  favorites.value = favorites.value.includes(id) ? favorites.value.filter(item => item !== id) : [...favorites.value, id];
+  try { localStorage.setItem("bridal-favorites-atelier", JSON.stringify(favorites.value)); }
+  catch { notice.value = "Your favorite is saved for this visit; browser storage is unavailable."; }
+}
+function view(product: Product) {
+  selected.value = product;
+  size.value = product.sizes.includes("8") ? "8" : product.sizes[0] ?? "";
+  color.value = product.colors[0] ?? "";
+  error.value = "";
+}
+function openBag() { error.value = ""; bagDialog.value?.showModal(); }
+function openInfo(title: string) { info.value = title; infoDialog.value?.showModal(); }
+function add() {
+  const product = selected.value;
+  if (!product) return;
+  const quantity = cart.value.filter(item => item.productId === product.id).reduce((sum, item) => sum + item.quantity, 0);
+  if (quantity >= Math.min(product.stock, 5)) { error.value = "You have reached the available quantity for this gown."; return; }
+  const existing = cart.value.find(item => item.productId === product.id && item.size === size.value && item.color === color.value);
+  if (existing) existing.quantity += 1;
+  else cart.value.push({ productId: product.id, quantity: 1, size: size.value, color: color.value });
+  detailDialog.value?.close(); selected.value = null; order.value = null; openBag();
+}
+async function submitEnquiry() {
+  if (publicDemo) { error.value = "Enquiries are available only in the local demo."; return; }
+  busy.value = true; error.value = "";
+  try {
+    order.value = await api<Order>("/orders", { method: "POST", body: JSON.stringify({ storefront: "nuxt", items: cart.value }) }, apiBase);
+    cart.value = [];
+    try { catalog.value = await api<Catalog>("/catalog", {}, apiBase); }
+    catch { notice.value = "Your enquiry was saved, but stock could not refresh. Reload before sending another enquiry."; }
+  } catch (reason) { error.value = reason instanceof Error ? reason.message : "The enquiry could not be completed."; }
+  finally { busy.value = false; }
+}
+</script>
+
+<template>
+  <div v-if="catalog" class="storefront theme-atelier" :inert="!hydrated" :aria-busy="!hydrated">
+    <a class="skip-link" href="#collection">Skip to collection</a>
+    <div class="demo-strip"><span>THE BRIDAL EDIT <span class="demo-dot">/</span> A shared-catalog concept</span><div class="demo-links"><a :href="links.remix">Retail</a><a :href="links.nuxt" aria-current="page">Atelier</a><a :href="links.next">Editorial</a><a v-if="links.studio" :href="links.studio">Open studio &#8599;</a></div></div>
+    <div class="announcement">{{ catalog.settings.announcement }}</div>
+    <header class="shop-header">
+      <a :href="links.nuxt" class="wordmark">petal &amp; thread<span>YOUR OWN KIND OF FOREVER</span></a>
+      <nav class="main-nav" aria-label="Collections"><a href="#collection" class="active" @click="reset">Quick ship</a><a href="#collection" @click="filters.readyOnly = false">All wedding dresses</a><button @click="openInfo('Made for your kind of beautiful')">Our approach</button><button @click="openInfo('Finding your fit')">Size guide</button></nav>
+      <div class="header-actions"><button :class="['icon-button', { 'is-favorite': filters.favoritesOnly }]" aria-label="Show favorites" @click="filters.favoritesOnly = !filters.favoritesOnly"><span class="heart-icon" aria-hidden="true">&#9825;</span><span class="count">{{ favorites.length }}</span></button><button class="icon-button" aria-label="Open shopping bag" @click="openBag"><svg width="20" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 7h14l1 14H4L5 7Z"/><path d="M8 8V6a4 4 0 0 1 8 0v2"/></svg><span class="count">{{ cartCount }}</span></button></div>
+    </header>
+    <main>
+      <section class="hero">
+        <div class="hero-copy"><span class="eyebrow">YOUR LOVE STORY, ON YOUR TIMELINE</span><h1>Your day.<br>Your way.<br><em>A little sooner.</em></h1><p>Meet the ready-to-wed edit. Thoughtful styles, inclusive sizing, and all the butterflies &mdash; with a shorter wait.</p><a class="button primary" href="#collection">Find your kind of forever <span aria-hidden="true">&rarr;</span></a><div class="hero-footnote"><span class="small-star" aria-hidden="true">&#10023;</span> A lovely fit for sizes 0&ndash;28</div></div>
+        <div class="hero-art"><div class="hero-image hero-image-back"><img :src="`${apiBase}/media/study-6.svg`" alt="Airy bridal gown illustrated in a sage-colored studio"></div><div class="hero-image hero-image-front"><img :src="`${apiBase}/media/study-4.svg`" alt="Floral tulle gown illustration"></div><span class="hero-art-caption">For every version<br>of your beautiful.</span><span class="art-edition">THE PETAL PAPERS &mdash; 01</span></div>
+      </section>
+      <div class="benefit-bar"><span>&#10023; &nbsp; Ships in {{ catalog.settings.shippingDays }} days</span><span>&#9825; &nbsp; Inclusive sizes 0&ndash;28</span><span>&#10003; &nbsp; Three beautiful shades, entirely your choice</span></div>
+      <section id="collection" class="collection">
+        <div class="breadcrumbs">Home <span>/</span> Wedding dresses <span>/</span> Quick ship</div>
+        <div class="collection-heading"><div><span class="eyebrow">A LITTLE LESS WAIT. A LOT MORE YOU.</span><h2>{{ catalog.settings.collectionTitle }}</h2><p>Your favorite silhouettes. Ready for the next chapter.</p></div><div class="collection-mark" aria-hidden="true">bloom<br><em>your way.</em></div></div>
+        <div v-if="notice" class="notice" role="status">{{ notice }}<button aria-label="Dismiss notice" @click="notice = ''">&times;</button></div>
+        <div class="catalog-toolbar"><div><button class="filter-toggle" :aria-expanded="mobileFilters" @click="mobileFilters = !mobileFilters">Filters &nbsp; &equiv;</button><span class="results-count">{{ products.length }} gowns to fall for</span></div><label class="sort-label">Sort by <select v-model="filters.sort" aria-label="Sort gowns"><option value="featured">Featured</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="name">Name</option></select></label></div>
+        <div class="catalog-layout">
+          <aside :class="['filters', { 'filters-open': mobileFilters }]" aria-label="Filter gowns">
+            <label class="search-field"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg><input v-model="filters.search" type="search" placeholder="Find your favorite..." aria-label="Search gowns"></label>
+            <label class="check-label quick-filter"><input v-model="filters.readyOnly" type="checkbox">Ready to ship only</label>
+            <fieldset><legend>Your silhouette</legend><label v-for="value in silhouettes" :key="value" class="check-label"><input v-model="filters.silhouette" type="radio" name="silhouette" :value="value">{{ value }}</label></fieldset>
+            <fieldset><legend>Fabric &amp; feeling</legend><select v-model="filters.fabric" aria-label="Filter by fabric"><option value="">All fabrics</option><option v-for="value in fabrics" :key="value">{{ value }}</option></select></fieldset>
+            <fieldset><legend>Your budget</legend><label class="range-label">Up to {{ money(filters.maxPrice) }}<input v-model.number="filters.maxPrice" aria-label="Maximum price" type="range" min="90000" max="300000" step="10000"></label></fieldset>
+            <button class="text-button clear-filters" @click="reset">Clear all filters</button>
+            <div class="stylist-note"><span class="eyebrow">A LITTLE ENCOURAGEMENT</span><p>Your perfect dress?<br>The one that feels like <em>you.</em></p><button class="text-button" @click="openInfo('Finding your fit')">Let&apos;s find your fit &rarr;</button></div>
+          </aside>
+          <div class="products-area">
+            <div v-if="filters.silhouette || filters.fabric || filters.favoritesOnly" class="active-filters"><button v-if="filters.silhouette" @click="filters.silhouette = ''">{{ filters.silhouette }} &times;</button><button v-if="filters.fabric" @click="filters.fabric = ''">{{ filters.fabric }} &times;</button><button v-if="filters.favoritesOnly" @click="filters.favoritesOnly = false">Saved gowns &times;</button></div>
+            <div class="product-grid">
+              <article v-for="(product, index) in products" :key="product.id" class="product-card">
+                <div class="product-visual"><button class="product-image-button" :aria-label="`View ${product.name}`" @click="view(product)"><img :src="productImage(product, apiBase)" :alt="`${product.name}, an illustrated ${product.fabric.toLowerCase()} gown`" :loading="index > 3 ? 'lazy' : 'eager'" width="600" height="800"></button><span class="product-badge">{{ product.compareAt ? 'A lovely little saving' : product.featured ? 'The favorites edit' : 'Ready to ship' }}</span><button :class="['favorite-button', { 'is-favorite': favorites.includes(product.id) }]" :aria-label="`${favorites.includes(product.id) ? 'Unsave' : 'Save'} ${product.name}`" :aria-pressed="favorites.includes(product.id)" @click="favorite(product.id)"><span class="heart-icon" aria-hidden="true">&#9825;</span></button><button class="quick-view" @click="view(product)">Meet {{ product.name }} <span aria-hidden="true">&rarr;</span></button></div>
+                <div class="product-meta"><div><button class="product-name" @click="view(product)">{{ product.name }}</button><p>{{ product.fabric }} &middot; {{ product.silhouette }}</p></div><div class="product-price">{{ money(product.price) }}<del v-if="product.compareAt">{{ money(product.compareAt) }}</del></div></div><div class="product-bottom"><span class="swatch ivory"/><span class="swatch champagne"/><span class="swatch pearl"/><span>3 considered shades</span><span class="ship-dot" title="Ready to ship"/></div>
+              </article>
+            </div>
+            <div v-if="!products.length" class="empty-state"><h3>Your dress is out there.</h3><p>Try a different silhouette, fabric, or budget to see a little more of the collection.</p><button class="button secondary" @click="reset">Reset filters</button></div>
+            <p class="collection-end">A collection of possibilities. One beautifully you.</p>
+          </div>
+        </div>
+      </section>
+      <section class="editorial-note"><span class="eyebrow">MORE ROOM FOR THE MOMENTS THAT MATTER</span><h2>A little less waiting.<br><em>A whole lot of feeling.</em></h2><p>The right dress should fit your story, not the other way around. Our quick-ship collection brings thoughtful details to a timeline that works for you.</p><button class="text-button" @click="openInfo('Your story, on your timeline')">Get to know the edit &rarr;</button></section>
+    </main>
+    <footer class="shop-footer"><div class="wordmark">petal &amp; thread<span>YOUR OWN KIND OF FOREVER</span></div><p>An original storefront concept. All gowns are illustrated.<br>{{ publicDemo ? 'Read-only public preview. Enquiries and studio access stay local.' : 'Demo enquiries only \u2014 no payment is collected.' }}</p><div><button @click="openInfo('Finding your fit')">Fit &amp; sizing</button><button @click="openInfo('Your story, on your timeline')">Shipping</button><a v-if="links.studio" :href="links.studio">Studio admin</a></div></footer>
+    <dialog ref="detailDialog" class="product-dialog" @cancel="selected = null" @click="event => { if (event.target === detailDialog) selected = null; }"><button class="icon-button dialog-close" aria-label="Close dialog" @click="selected = null">&times;</button><div v-if="selected" class="product-detail"><img :src="productImage(selected, apiBase)" :alt="`Original ${selected.name} gown illustration`"><div class="detail-copy"><span class="eyebrow">THE QUICK-SHIP COLLECTION</span><h2>{{ selected.name }}</h2><div class="detail-price">{{ money(selected.price) }} <del v-if="selected.compareAt">{{ money(selected.compareAt) }}</del></div><p>{{ selected.description }}</p><div class="detail-specs"><span>{{ selected.silhouette }}</span><span>{{ selected.fabric }}</span><span>{{ selected.stock }} available</span></div><label class="field-label">Your size<select v-model="size" aria-label="Choose size"><option v-for="value in selected.sizes" :key="value">{{ value }}</option></select></label><label class="field-label">Your shade<select v-model="color" aria-label="Choose color"><option v-for="value in selected.colors" :key="value">{{ value }}</option></select></label><p v-if="error" class="error" role="alert">{{ error }}</p><button class="button primary full-width" :disabled="!selected.stock" @click="add">Add to bag &rarr;</button><small>Complimentary shipping. Leaves the studio in {{ catalog.settings.shippingDays }} days. Demo enquiries only.</small></div></div></dialog>
+    <dialog ref="bagDialog" class="bag-dialog"><button class="icon-button dialog-close" aria-label="Close dialog" @click="bagDialog?.close()">&times;</button><div class="bag-content"><span class="eyebrow">YOUR NEXT CHAPTER</span><h2>{{ order ? 'A beautiful choice.' : 'Your bag' }}</h2><div v-if="order" class="enquiry-success" role="status"><span class="success-check" aria-hidden="true">&#10003;</span><h3>Demo enquiry received</h3><p>{{ order.id }}</p><p>Find it in the studio&apos;s Enquiries tab. No payment or personal information was collected, and no stock is held.</p><button class="button primary" @click="bagDialog?.close(); order = null">Keep discovering</button></div><template v-else><p v-if="!cart.length">Your story is still unfolding. Add a gown you love.</p><div v-for="(item, index) in cart" :key="`${item.productId}-${item.size}-${item.color}`" class="bag-item"><img :src="`${apiBase}/media/${item.productId}.svg`" alt=""><div><h3>{{ catalog.products.find(product => product.id === item.productId)?.name ?? 'Unavailable gown' }}</h3><p>Size {{ item.size }} &middot; {{ item.color }} &middot; Qty {{ item.quantity }}</p><strong>{{ money((catalog.products.find(product => product.id === item.productId)?.price ?? 0) * item.quantity) }}</strong><button class="text-button" :aria-label="`Remove ${catalog.products.find(product => product.id === item.productId)?.name ?? 'gown'}`" @click="cart.splice(index, 1)">Remove</button></div></div><template v-if="cart.length"><div class="bag-total"><span>Subtotal</span><strong>{{ money(cartTotal) }}</strong></div><p class="fine-print">A demo enquiry only. No payment, email, or stock hold.</p><p v-if="error" class="error" role="alert">{{ error }}</p><button class="button primary full-width" :disabled="busy" @click="submitEnquiry">{{ busy ? 'Sending...' : 'Place demo enquiry' }} <span aria-hidden="true">&rarr;</span></button></template></template></div></dialog>
+    <dialog ref="infoDialog" class="info-dialog"><button class="icon-button dialog-close" aria-label="Close dialog" @click="infoDialog?.close()">&times;</button><span class="eyebrow">FROM THE STUDIO</span><h2>{{ info }}</h2><p>Every gown in this edit comes in inclusive sizes 0&ndash;28 and three beautiful shades. Open any gown to explore its fabric, silhouette, and availability.</p><p>Quick-ship styles leave the studio in about {{ catalog.settings.shippingDays }} days. This is a local demo with original illustrations; no payments or real appointments are accepted.</p><button class="button secondary" @click="infoDialog?.close()">Back to the collection</button></dialog>
+  </div>
+</template>

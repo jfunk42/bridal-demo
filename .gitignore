@@ -1,0 +1,17 @@
+node_modules/
+.data/
+.env
+.env.local
+build/
+dist/
+.next/
+.nuxt/
+.output/
+.cache/
+test-results/
+playwright-report/
+*.tsbuildinfo
+*.log
+.wrangler/
+.open-next/
+.dev.vars*

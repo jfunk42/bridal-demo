@@ -1,0 +1,17 @@
+{
+  "name": "@bridal-demo/nuxt",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev --host 127.0.0.1 --port 3001",
+    "build": "nuxt build",
+    "start": "NITRO_HOST=127.0.0.1 NITRO_PORT=3001 node .output/server/index.mjs",
+    "typecheck": "nuxt typecheck",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "@bridal-demo/core": "*", "@bridal-demo/ui": "*",
+    "nuxt": "^4.7.0", "vue": "^3.5.0", "vue-router": "^4.6.0"
+  }
+}

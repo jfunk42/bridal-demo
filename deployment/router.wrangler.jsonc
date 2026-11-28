@@ -1,0 +1,20 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "bridal-router",
+  "main": "router.ts",
+  "compatibility_date": "2026-11-28",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "demo.jfunk42.com/bridal/*", "zone_name": "jfunk42.com" },
+    { "pattern": "demo.jfunk42.com/bridal", "zone_name": "jfunk42.com" }
+  ],
+  "services": [
+    { "binding": "REMIX", "service": "bridal-remix" },
+    { "binding": "NUXT", "service": "bridal-nuxt" },
+    { "binding": "NEXT", "service": "bridal-next" },
+    { "binding": "CATALOG", "service": "bridal-catalog" }
+  ],
+  "ratelimits": [
+    { "name": "RATE_LIMIT", "namespace_id": "1002", "simple": { "limit": 240, "period": 60 } }
+  ]
+}
