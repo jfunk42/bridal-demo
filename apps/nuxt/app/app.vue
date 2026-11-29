@@ -49,6 +49,7 @@ watch(selected, async value => {
   if (!value && detailDialog.value?.open) detailDialog.value.close();
 });
 function reset() { Object.assign(filters, defaultFilters); }
+function shopSilhouette(value: Product["silhouette"]) { reset(); filters.silhouette = value; }
 function favorite(id: string) {
   favorites.value = favorites.value.includes(id) ? favorites.value.filter(item => item !== id) : [...favorites.value, id];
   try { localStorage.setItem("bridal-favorites-atelier", JSON.stringify(favorites.value)); }
@@ -89,21 +90,27 @@ async function submitEnquiry() {
   <div v-if="catalog" class="storefront theme-atelier" :inert="!hydrated" :aria-busy="!hydrated">
     <a class="skip-link" href="#collection">Skip to collection</a>
     <div class="demo-strip"><span>THE BRIDAL EDIT <span class="demo-dot">/</span> A shared-catalog concept</span><div class="demo-links"><a :href="links.remix">Retail</a><a :href="links.nuxt" aria-current="page">Atelier</a><a :href="links.next">Editorial</a><a v-if="links.studio" :href="links.studio">Open studio &#8599;</a></div></div>
+    <div class="atelier-utility"><span>Thoughtful gowns. Every kind of bride.</span><div><button @click="openInfo('Finding your fit')">Fit &amp; sizing</button><span>Sizes 0&ndash;28</span></div></div>
     <div class="announcement">{{ catalog.settings.announcement }}</div>
     <header class="shop-header">
-      <a :href="links.nuxt" class="wordmark">petal &amp; thread<span>YOUR OWN KIND OF FOREVER</span></a>
-      <nav class="main-nav" aria-label="Collections"><a href="#collection" class="active" @click="reset">Quick ship</a><a href="#collection" @click="filters.readyOnly = false">All wedding dresses</a><button @click="openInfo('Made for your kind of beautiful')">Our approach</button><button @click="openInfo('Finding your fit')">Size guide</button></nav>
+      <a :href="links.nuxt" class="wordmark">petal &amp; thread<span>THE WEDDING COLLECTION</span></a>
+      <label class="header-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg><input v-model="filters.search" type="search" aria-label="Search the collection" placeholder="Search wedding dresses"><a href="#collection" aria-label="Browse search results">&rarr;</a></label>
       <div class="header-actions"><button :class="['icon-button', { 'is-favorite': filters.favoritesOnly }]" aria-label="Show favorites" @click="filters.favoritesOnly = !filters.favoritesOnly"><span class="heart-icon" aria-hidden="true">&#9825;</span><span class="count">{{ favorites.length }}</span></button><button class="icon-button" aria-label="Open shopping bag" @click="openBag"><svg width="20" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 7h14l1 14H4L5 7Z"/><path d="M8 8V6a4 4 0 0 1 8 0v2"/></svg><span class="count">{{ cartCount }}</span></button></div>
     </header>
+    <nav class="atelier-nav" aria-label="Collections"><a href="#collection" class="active" @click="reset">Ready to ship</a><a href="#collection" @click="reset(); filters.readyOnly = false">Wedding dresses</a><a href="#silhouettes">Shop by silhouette</a><a href="#collection" @click="reset(); filters.maxPrice = 150000">Under $1,500</a><button @click="openInfo('Finding your fit')">Find your fit</button></nav>
     <main>
       <section class="hero">
-        <div class="hero-copy"><span class="eyebrow">YOUR LOVE STORY, ON YOUR TIMELINE</span><h1>Your day.<br>Your way.<br><em>A little sooner.</em></h1><p>Meet the ready-to-wed edit. Thoughtful styles, inclusive sizing, and all the butterflies &mdash; with a shorter wait.</p><a class="button primary" href="#collection">Find your kind of forever <span aria-hidden="true">&rarr;</span></a><div class="hero-footnote"><span class="small-star" aria-hidden="true">&#10023;</span> A lovely fit for sizes 0&ndash;28</div></div>
-        <div class="hero-art"><div class="hero-image hero-image-back"><img :src="`${apiBase}/media/study-6.svg`" alt="Airy bridal gown illustrated in a sage-colored studio"></div><div class="hero-image hero-image-front"><img :src="`${apiBase}/media/study-4.svg`" alt="Floral tulle gown illustration"></div><span class="hero-art-caption">For every version<br>of your beautiful.</span><span class="art-edition">THE PETAL PAPERS &mdash; 01</span></div>
+        <div class="hero-copy"><span class="eyebrow">LESS WAITING. MORE BUTTERFLIES.</span><h1>Your dress.<br><em>Your kind of beautiful.</em></h1><p>A considered collection, without the long wait. Find your silhouette, your shade, your moment.</p><a class="button primary" href="#collection" @click="reset">Shop ready-to-ship <span aria-hidden="true">&rarr;</span></a><a class="hero-secondary" href="#silhouettes">Find your silhouette</a><div class="hero-footnote">Sizes 0&ndash;28 <span aria-hidden="true">&middot;</span> Three beautiful shades</div></div>
+        <div class="hero-art"><div class="hero-image hero-image-back"><img :src="`${apiBase}/media/study-0.svg`" alt="Minimal satin wedding gown illustration"></div><div class="hero-image hero-image-front"><img :src="`${apiBase}/media/study-4.svg`" alt="Floral tulle wedding gown illustration"></div><span class="hero-art-caption">Made for<br>your moment.</span><span class="art-edition">THE READY-TO-WED EDIT</span></div>
       </section>
-      <div class="benefit-bar"><span>&#10023; &nbsp; Ships in {{ catalog.settings.shippingDays }} days</span><span>&#9825; &nbsp; Inclusive sizes 0&ndash;28</span><span>&#10003; &nbsp; Three beautiful shades, entirely your choice</span></div>
+      <div class="benefit-bar"><span>&#10023; &nbsp; Ships in {{ catalog.settings.shippingDays }} days</span><span>&#9825; &nbsp; Inclusive sizes 0&ndash;28</span><span>&#10003; &nbsp; Live availability, thoughtfully simple</span></div>
+      <section id="silhouettes" class="silhouette-shop" aria-labelledby="silhouette-heading">
+        <div><h2 id="silhouette-heading">Find your silhouette</h2><p>A shape that feels like you. A good place to begin.</p></div>
+        <div class="silhouette-grid"><a v-for="(value, index) in silhouettes" :key="value" href="#collection" :aria-label="`Shop ${value}`" @click="shopSilhouette(value)"><span class="silhouette-portrait"><img :src="`${apiBase}/media/study-${index}.svg`" :alt="`${value} silhouette illustration`" loading="lazy" width="600" height="800"></span><span>{{ value }} <span aria-hidden="true">&rarr;</span></span></a></div>
+      </section>
       <section id="collection" class="collection">
         <div class="breadcrumbs">Home <span>/</span> Wedding dresses <span>/</span> Quick ship</div>
-        <div class="collection-heading"><div><span class="eyebrow">A LITTLE LESS WAIT. A LOT MORE YOU.</span><h2>{{ catalog.settings.collectionTitle }}</h2><p>Your favorite silhouettes. Ready for the next chapter.</p></div><div class="collection-mark" aria-hidden="true">bloom<br><em>your way.</em></div></div>
+        <div class="collection-heading"><div><span class="eyebrow">THE WEDDING DRESS EDIT</span><h2>{{ catalog.settings.collectionTitle }}</h2><p>Explore the collection. Fall for the details. Make it yours.</p></div><a class="collection-guide" href="#silhouettes">Not sure where to start? <span>Explore silhouettes &rarr;</span></a></div>
         <div v-if="notice" class="notice" role="status">{{ notice }}<button aria-label="Dismiss notice" @click="notice = ''">&times;</button></div>
         <div class="catalog-toolbar"><div><button class="filter-toggle" :aria-expanded="mobileFilters" @click="mobileFilters = !mobileFilters">Filters &nbsp; &equiv;</button><span class="results-count">{{ products.length }} gowns to fall for</span></div><label class="sort-label">Sort by <select v-model="filters.sort" aria-label="Sort gowns"><option value="featured">Featured</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="name">Name</option></select></label></div>
         <div class="catalog-layout">

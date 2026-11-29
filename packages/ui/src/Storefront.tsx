@@ -105,10 +105,12 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
     <div className="announcement">{catalog.settings.announcement}</div>
     <header className="shop-header">
       <a href={variant === "retail" ? links.remix : links.next} className="wordmark">{brand}<span>{variant === "retail" ? "THE BRIDAL COLLECTIVE" : "objects of a beautiful beginning"}</span></a>
+      {variant === "retail" && <label className="header-search"><Icon name="search" size={18} /><input type="search" aria-label="Search the edit" placeholder="Find something lovely" value={filters.search} onChange={event => filter("search", event.target.value)} /><a href="#collection" aria-label="Browse search results"><Icon name="arrow" size={16} /></a></label>}
       <nav className="main-nav" aria-label="Collections">
-        <a href="#collection" className="active" onClick={() => setFilters({ ...defaultFilters })}>Quick ship</a>
+        <a href="#collection" className="active" onClick={() => setFilters({ ...defaultFilters })}>{variant === "retail" ? "The wedding edit" : "Quick ship"}</a>
         <button onClick={() => { filter("readyOnly", false); document.querySelector("#collection")?.scrollIntoView({ behavior: "smooth" }); }}>All gowns</button>
-        <button onClick={() => setInfo("Every silhouette, every story")}>Our approach</button>
+        {variant === "retail" && <a href="#the-edit">By way of inspiration</a>}
+        <button onClick={() => setInfo("Every silhouette, every story")}>{variant === "retail" ? "Notes from the studio" : "Our approach"}</button>
         <button onClick={() => setInfo("Finding your fit")}>Size guide</button>
       </nav>
       <div className="header-actions">
@@ -117,21 +119,30 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
       </div>
     </header>
     <main>
+      {variant === "retail" && <div className="season-note"><span>THE WEDDING NOTEBOOK</span><p>A collection for the beautifully unexpected.</p><span>VOL. 01 / THE BEGINNING</span></div>}
       <section className="hero">
-        <div className="hero-copy"><span className="eyebrow">{variant === "retail" ? "A LITTLE LESS WAITING. ALL THE FEELING." : "THE READY-TO-WED COLLECTION / VOL. 01"}</span>
-          <h1>{variant === "retail" ? <>The dress.<br /><em>Not the wait.</em></> : <>A moment,<br /><em>made yours.</em></>}</h1>
-          <p>Beautiful beginnings don&apos;t have to wait. Discover thoughtfully chosen gowns, ready for your next chapter.</p>
-          <a className="button primary" href="#collection">Find your dress <Icon name="arrow" size={18} /></a>
+        <div className="hero-copy"><span className="eyebrow">{variant === "retail" ? "FOR A DAY UNLIKE ANY OTHER" : "THE READY-TO-WED COLLECTION / VOL. 01"}</span>
+          <h1>{variant === "retail" ? <>A little<br /><em>out of the</em><br />ordinary.</> : <>A moment,<br /><em>made yours.</em></>}</h1>
+          <p>{variant === "retail" ? "A little romance. A little possibility. Discover gowns for a celebration that feels entirely your own." : "Beautiful beginnings don't have to wait. Discover thoughtfully chosen gowns, ready for your next chapter."}</p>
+          <a className="button primary" href="#collection">{variant === "retail" ? "Explore the wedding edit" : "Find your dress"} <Icon name="arrow" size={18} /></a>
           <div className="hero-footnote"><span className="small-star" aria-hidden="true">&#10023;</span> Ready to leave our studio in {catalog.settings.shippingDays} days</div>
         </div>
         <div className="hero-art" aria-label="Original illustrations from the collection">
-          <div className="hero-image hero-image-back"><img src={`${apiBase}/media/study-1.svg`} alt="Botanical lace bridal gown illustration" /></div>
-          <div className="hero-image hero-image-front"><img src={`${apiBase}/media/study-0.svg`} alt="Satin bridal gown illustration in an architectural studio" /></div>
-          <span className="hero-art-caption">Considered details.<br />Unforgettable feeling.</span>
+          <div className="hero-image hero-image-back"><img src={`${apiBase}/media/study-${variant === "retail" ? 6 : 1}.svg`} alt={variant === "retail" ? "Airy chiffon gown illustrated in a sage-colored studio" : "Botanical lace bridal gown illustration"} /></div>
+          <div className="hero-image hero-image-front"><img src={`${apiBase}/media/study-${variant === "retail" ? 4 : 0}.svg`} alt={variant === "retail" ? "Floral tulle gown illustration in an architectural studio" : "Satin bridal gown illustration in an architectural studio"} /></div>
+          <span className="hero-art-caption">{variant === "retail" ? <>A story only<br />you can tell.</> : <>Considered details.<br />Unforgettable feeling.</>}</span>
           <span className="art-edition">STUDIO STUDIES &mdash; 2026</span>
         </div>
       </section>
       <div className="benefit-bar"><span><Icon name="box" size={18} /> Ships in {catalog.settings.shippingDays} days</span><span><Icon name="heart" size={18} /> Made for sizes 0&ndash;28</span><span><Icon name="sun" size={18} /> A little less waiting, a lot more magic</span></div>
+      {variant === "retail" && <section id="the-edit" className="discovery-edit" aria-labelledby="discovery-heading">
+        <div className="discovery-heading"><span className="eyebrow">FOLLOW YOUR OWN THREAD</span><h2 id="discovery-heading">There&apos;s more than one way to say <em>yes.</em></h2></div>
+        <div className="discovery-grid">
+          <a href="#collection" onClick={() => setFilters({ ...defaultFilters, fabric: "Lace" })}><img src={`${apiBase}/media/study-1.svg`} alt="Botanical lace gown study" loading="lazy" width="600" height="800" /><div><span className="eyebrow">THE ROMANTIC</span><h3>In full bloom</h3><span className="discovery-link">Discover lace <Icon name="arrow" size={16} /></span></div></a>
+          <a href="#collection" onClick={() => setFilters({ ...defaultFilters, fabric: "Satin" })}><img src={`${apiBase}/media/study-0.svg`} alt="Sculptural satin gown study" loading="lazy" width="600" height="800" /><div><span className="eyebrow">THE MODERN MUSE</span><h3>Less, but lovely</h3><span className="discovery-link">Meet satin <Icon name="arrow" size={16} /></span></div></a>
+          <a href="#collection" onClick={() => setFilters({ ...defaultFilters, silhouette: "Ball gown" })}><img src={`${apiBase}/media/study-2.svg`} alt="Full-skirted mikado gown study" loading="lazy" width="600" height="800" /><div><span className="eyebrow">THE GRAND GESTURE</span><h3>A little more magic</h3><span className="discovery-link">Explore ball gowns <Icon name="arrow" size={16} /></span></div></a>
+        </div>
+      </section>}
       <section id="collection" className="collection">
         <div className="breadcrumbs">Home <span>/</span> Bridal <span>/</span> Quick ship</div>
         <div className="collection-heading"><div><span className="eyebrow">YOUR FOREVER STARTS HERE</span><h2>{catalog.settings.collectionTitle}</h2><p>Exceptional gowns. A shorter wait. Entirely you.</p></div><div className="collection-mark" aria-hidden="true">a love<br /><em>on time.</em></div></div>
@@ -173,7 +184,7 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
           </div>
         </div>
       </section>
-      <section className="editorial-note"><span className="eyebrow">THE BEAUTY IS IN THE BEGINNING</span><h2>Less waiting.<br /><em>More living in the moment.</em></h2><p>Our quick-ship edit brings together beautiful design and a little more breathing room. Same thoughtful details. A timeline that feels like yours.</p><button className="text-button" onClick={() => setInfo("A shorter wait, beautifully considered")}>The story behind the edit <span aria-hidden="true">&rarr;</span></button></section>
+      {variant === "retail" ? <section className="retail-story"><div className="retail-story-art"><img src={`${apiBase}/media/study-3.svg`} alt="Minimal crepe bridal gown illustrated in warm afternoon light" loading="lazy" width="600" height="800" /><span>THE ART OF YOUR OWN OCCASION</span></div><div><span className="eyebrow">NOTES FROM IVORY &amp; FORM</span><h2>Made for the way<br /><em>you celebrate.</em></h2><p>A city-hall morning. A garden after dark. Whatever your beginning looks like, there is a little room here for something unexpected.</p><button className="text-button" onClick={() => setInfo("Every silhouette, every story")}>A note from the studio <Icon name="arrow" size={16} /></button></div></section> : <section className="editorial-note"><span className="eyebrow">THE BEAUTY IS IN THE BEGINNING</span><h2>Less waiting.<br /><em>More living in the moment.</em></h2><p>Our quick-ship edit brings together beautiful design and a little more breathing room. Same thoughtful details. A timeline that feels like yours.</p><button className="text-button" onClick={() => setInfo("A shorter wait, beautifully considered")}>The story behind the edit <span aria-hidden="true">&rarr;</span></button></section>}
     </main>
     <footer className="shop-footer"><div className="wordmark">{brand}<span>A BEAUTIFUL BEGINNING</span></div><p>An original storefront concept. All gowns are illustrated.<br />{publicDemo ? "Read-only storefront preview. Manage the collection in the studio." : "Demo enquiries only \u2014 no payment is collected."}</p><div><button onClick={() => setInfo("Finding your fit")}>Fit &amp; sizing</button><button onClick={() => setInfo("A shorter wait, beautifully considered")}>Shipping</button>{links.studio && <a href={links.studio}>Studio admin</a>}</div></footer>
 

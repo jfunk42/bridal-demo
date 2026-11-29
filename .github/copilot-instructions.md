@@ -5,7 +5,7 @@
 The user supplied these references for concept and layout direction only:
 
 - Collection concept: https://madilane.com/quick-ship/
-- Remix retail direction: David's Bridal, https://www.davidsbridal.com/
+- Remix editorial retail direction: Anthropologie, https://www.anthropologie.com/
 - Nuxt atelier direction: Azazie, https://www.azazie.com/
 - Next editorial direction: Anthropologie, https://www.anthropologie.com/
 

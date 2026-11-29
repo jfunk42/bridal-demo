@@ -6,6 +6,11 @@ for (const [label, port] of [["retail", 3000], ["atelier", 3001], ["editorial", 
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(`http://localhost:${port}`);
     if (port === 3001) await expect(page.locator(".storefront")).toHaveAttribute("aria-busy", "false");
+    const favicon = await page.locator('link[rel="icon"]').getAttribute("href");
+    expect(favicon).toBeTruthy();
+    const icon = await page.request.get(new URL(favicon!, page.url()).href);
+    expect(icon.ok()).toBe(true);
+    expect(icon.headers()["content-type"]).toContain("image/svg+xml");
     await expect(page.getByRole("heading", { name: "Ready for your forever", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`${label}-desktop.png`), fullPage: true });
     await page.getByRole("searchbox", { name: "Search gowns", exact: true }).fill("Alba");
@@ -22,6 +27,31 @@ for (const [label, port] of [["retail", 3000], ["atelier", 3001], ["editorial", 
     expect(errors).toEqual([]);
   });
 }
+
+test("editorial discovery and silhouette shopping connect to the live filters", async ({ page }) => {
+  await page.goto("http://localhost:3000");
+  await page.getByRole("link", { name: /Discover lace/ }).click();
+  await expect(page.getByRole("combobox", { name: "Filter by fabric" })).toHaveValue("Lace");
+  await expect(page.getByRole("button", { name: "View Celeste", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "View Alba", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear all filters", exact: true }).click();
+  await page.getByRole("searchbox", { name: "Search the edit", exact: true }).fill("Alba");
+  await expect(page.getByRole("button", { name: "View Alba", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "View Celeste", exact: true })).toHaveCount(0);
+
+  await page.goto("http://localhost:3001");
+  await expect(page.locator(".storefront")).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("link", { name: "Shop Ball gown", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Ball gown", exact: true })).toBeChecked();
+  await expect(page.getByRole("button", { name: "View Margot", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "View Alba", exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Under $1,500", exact: true }).click();
+  await expect(page.getByRole("slider", { name: "Maximum price" })).toHaveValue("150000");
+  await expect(page.getByRole("button", { name: "View Margot", exact: true })).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "Search the collection", exact: true }).fill("Junie");
+  await expect(page.getByRole("button", { name: "View Junie", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "View Alba", exact: true })).toHaveCount(0);
+});
 
 test("studio changes are shared by all storefronts", async ({ page, context }, testInfo) => {
   await page.goto("http://localhost:3002/admin");

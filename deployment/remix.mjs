@@ -5,7 +5,7 @@ const handle = createRequestHandler(build, "production");
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/bridal/remix/assets/")) {
+    if (url.pathname.startsWith("/bridal/remix/assets/") || url.pathname === "/bridal/remix/favicon.svg") {
       url.pathname = url.pathname.slice("/bridal/remix".length);
       return env.ASSETS.fetch(new Request(url, request));
     }
