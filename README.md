@@ -114,11 +114,11 @@ for enquiry, not a guarantee of physical presence or appointment availability.
 Inventory remains gown-level, with one showroom per gown record, not per-size or
 multi-showroom stock allocation.
 
-The public demo has three **fictional** showrooms near 84003 (American Fork,
+The optional demo fixtures provide three **fictional** showrooms near 84003 (American Fork,
 Highland and Pleasant Grove) and three near 90210 (Beverly Hills, West Hollywood
 and Brentwood). Names and addresses explicitly identify them as demo locations;
 coordinates are approximate area reference points, not retail premises. Original
-demo gowns are assigned across these showrooms as simulated try-on samples.
+demo gowns can be assigned across these showrooms as simulated try-on samples.
 There are no real stores, appointments or promises of availability.
 
 To explicitly provision these fixtures from the current hosted editorial catalog:
