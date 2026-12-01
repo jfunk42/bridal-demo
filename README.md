@@ -29,10 +29,12 @@ to loopback only. The studio's sample password is **`local-demo`**. Set
 This shared-password login is a demo convenience, not production authentication.
 Stop the combined development process with Ctrl+C.
 
-The storefronts support search, silhouette/fabric/budget filters, sorting,
+The storefronts support search across description, fabric, color and trim,
+nearby stocked-sample discovery, silhouette/fabric/budget filters, sorting,
 favorites, gown details, size/shade selection, a bag, and demo enquiries.
 The studio supports published/draft gowns, content/prices/stock, creation and
-deletion, shared collection settings, and enquiry status.
+deletion, shared collection settings, enquiry status, and a showroom dashboard
+for addresses, coordinates, sample flags and gown assignments.
 
 ## Inventory and persistence
 
@@ -48,9 +50,11 @@ unchanged. Only this demo namespace is used; unrelated inventory is untouched.
 The eight initial gowns have already been provisioned in the configured service.
 New gowns created in the studio receive their own inventory record.
 
-Each catalog request reads live quantities. Stock writes use the inventory
-service's optimistic version check; a stale edit returns an error rather than
-overwriting another edit. Missing mappings, authentication failures, and service
+Each catalog request reads live quantities, description, fabric, colors, trim,
+sample flags and showroom assignments directly from inventory. Gown edits write
+these fields and stock together using the inventory service's optimistic version
+check; a stale edit returns an error rather than overwriting another edit.
+Missing mappings, authentication failures, and service
 outages produce explicit errors: there is **no local stock fallback**.
 The upstream service may need time to wake up; requests allow up to 60 seconds.
 Reload a storefront after studio changes. Concurrent stock conflicts require
@@ -62,12 +66,82 @@ an enquiry has no inventory effect. No payment, email, personal information,
 actual shipment, or real order is collected/created. Stock is gown-level, shared
 across sizes and colors, not per-variant inventory.
 
-Product content, collection settings, and enquiries persist in
+Editorial content (names, prices, artwork, sizes, publishing and collection
+settings) and enquiries persist in
 `.data/bridal.sqlite`; admin sessions are memory-only and reset on API restart.
 `API_DATA_FILE` can select an absolute alternative SQLite file. Do not delete the
 database to reset stock: remote inventory is separate. Deleting a gown removes
 local catalog content but deliberately retains its remote inventory record and
 existing enquiry snapshots. Back up the database separately from inventory.
+
+### Gown discovery integration
+
+The updated integration requires the compatible `inventory-api` application
+and migration `0002_gown_discovery.sql` **before** deploying this bridal release.
+No live deployment or production migration is performed by tests or builds.
+`INVENTORY_API_BASE` selects the backend service (also supported by the hosted
+catalog Worker); keep `INVENTORY_API_TOKEN` server-only.
+
+Existing stock-only records need an explicit, one-time content migration:
+
+```sh
+npm run inventory:seed -- --migrate-content
+```
+
+Run this against the intended environment after backing up its editorial catalog.
+It fills missing descriptors from that saved catalog, keeps existing remote
+descriptors and quantities, and uses version checks. It does not invent showroom
+locations or mark existing gowns as try-on samples. Without this migration,
+missing remote descriptors remain empty, not stale local fallbacks.
+The hosted and local catalogs remain separate for editorial content; use the
+appropriate saved catalog as the migration source.
+
+In the studio's Showrooms section, create a stable `bridal-demo:showroom-slug`
+retailer identifier and enter its physical address and optional WGS84 latitude/
+longitude. Coordinates must both be present or both blank. Each showroom company
+has one location. Then assign gowns to that showroom and explicitly mark genuine
+**Try-on samples**. Changes are saved in inventory, not a second location database.
+Only demo-namespace companies can be managed; unrelated business records are
+never edited. If location creation fails after company creation, reload the
+dashboard and finish the incomplete showroom; the company is retained.
+
+Customer **Find gown near me** uses browser location only on request, with manual
+latitude/longitude as an alternative. It calculates straight-line distances in
+kilometres, orders nearby positive-stock samples nearest first, and excludes
+unlocated, unassigned, non-sample and zero-stock gowns. No postal-address geocoder,
+travel-time service or location persistence is used. Sample stock is a candidate
+for enquiry, not a guarantee of physical presence or appointment availability.
+Inventory remains gown-level, with one showroom per gown record, not per-size or
+multi-showroom stock allocation.
+
+The public demo has three **fictional** showrooms near 84003 (American Fork,
+Highland and Pleasant Grove) and three near 90210 (Beverly Hills, West Hollywood
+and Brentwood). Names and addresses explicitly identify them as demo locations;
+coordinates are approximate area reference points, not retail premises. Original
+demo gowns are assigned across these showrooms as simulated try-on samples.
+There are no real stores, appointments or promises of availability.
+
+To explicitly provision these fixtures from the current hosted editorial catalog:
+
+```sh
+npm run inventory:seed:showrooms -- --hosted
+```
+
+Omit `--hosted` to use the local editorial database. The command backs up the
+selected catalog, inventory projection and existing showroom data under ignored
+`.data/` before writing. It only assigns the eight original demo gowns, preserves
+all quantities and existing remote descriptors, fills missing descriptions,
+fabric/colors/trim, and creates or updates the six exact demo showroom identifiers.
+It intentionally reassigns those gowns and marks them as simulated samples;
+do not use it to configure genuine retail inventory.
+
+`description`, `color`, `color2`, `sample` and `retailerId` retain inventory field
+names. `fabric` and `trim` are documented local string extensions, not fabricated
+upstream attribute IDs. This demo serializes its color choices into the existing
+`color` string as comma-separated labels and also reads `color2`; saving normalizes
+both into `color` and clears `color2`. Individual labels cannot contain commas.
+Public catalog responses expose only storefront fields and physical showroom
+details, never inventory credentials, supplier costs, internal notes or contacts.
 
 The REST namespace `/wp-json/bridal/v1` is deliberately CMS-like. This is not a
 WordPress installation, plugin, or a connection to a live WordPress site.
@@ -140,7 +214,7 @@ Requests and login attempts are rate-limited.
 The framework dependency advisories described above still apply; do not treat
 this shared-password demo as a production retail or identity system.
 
-Hosted product content/settings persist in the dedicated `bridal-catalog` D1
+Hosted editorial content/settings persist in the dedicated `bridal-catalog` D1
 SQLite database, independently from the local `.data/bridal.sqlite` database.
 Hosted studio edits appear on all three public storefronts on reload; no
 redeploy is needed. The committed `deployment/catalog.ts` snapshot initializes
@@ -148,8 +222,8 @@ an empty hosted database only and never overwrites existing hosted content.
 `npm run catalog:export` refreshes that initial-content snapshot from the local
 published catalog, not an already initialized hosted catalog. Stock and
 inventory versions always come from live, validated remote inventory reads;
-neither SQLite nor the snapshot is a stock fallback. Local and hosted studios
-share remote stock but not content or enquiries.
+neither SQLite nor the snapshot is a stock fallback. Local and hosted studios share remote gown descriptors, showroom
+locations and stock, but not editorial content or enquiries.
 
 `npm run admin:provision` creates/migrates the dedicated D1 database, initializes
 content only if needed, and generates a 256-bit admin password in

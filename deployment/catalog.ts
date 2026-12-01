@@ -4,6 +4,7 @@ export default {
   "products": [
     {
       "id": "p-alba",
+      "trim": "",
       "name": "Alba",
       "silhouette": "A-line",
       "fabric": "Satin",
@@ -41,6 +42,7 @@ export default {
     },
     {
       "id": "p-celeste",
+      "trim": "",
       "name": "Celeste",
       "silhouette": "Fit & flare",
       "fabric": "Lace",
@@ -78,6 +80,7 @@ export default {
     },
     {
       "id": "p-margot",
+      "trim": "",
       "name": "Margot",
       "silhouette": "Ball gown",
       "fabric": "Mikado",
@@ -115,6 +118,7 @@ export default {
     },
     {
       "id": "p-junie",
+      "trim": "",
       "name": "Junie",
       "silhouette": "Sheath",
       "fabric": "Crepe",
@@ -152,6 +156,7 @@ export default {
     },
     {
       "id": "p-flora",
+      "trim": "",
       "name": "Flora",
       "silhouette": "A-line",
       "fabric": "Tulle",
@@ -189,6 +194,7 @@ export default {
     },
     {
       "id": "p-odette",
+      "trim": "",
       "name": "Odette",
       "silhouette": "Fit & flare",
       "fabric": "Satin",
@@ -226,6 +232,7 @@ export default {
     },
     {
       "id": "p-iris",
+      "trim": "",
       "name": "Iris",
       "silhouette": "A-line",
       "fabric": "Chiffon",
@@ -263,6 +270,7 @@ export default {
     },
     {
       "id": "p-seren",
+      "trim": "",
       "name": "Seren",
       "silhouette": "Ball gown",
       "fabric": "Tulle",

@@ -53,3 +53,51 @@ test("admin writes require a session, reject untrusted origins, and persist publ
     store.db.close();
   }
 });
+
+test("studio persists searchable gown data and showroom coordinates in inventory with version conflicts", async () => {
+  const store = new Store(":memory:");
+  const inventory = new TestInventory(store.products(true));
+  const server = createApp(store, inventory);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}${API_PATH}`;
+  try {
+    assert.equal((await fetch(`${base}/showrooms`)).status, 401);
+    const login = await fetch(`${base}/session`, { method: "POST", body: JSON.stringify({ password: "local-demo" }) });
+    const headers = { Cookie: login.headers.get("set-cookie")!.split(";")[0], "Content-Type": "application/json" };
+    const room = {
+      retailerId: "bridal-demo:london", name: "London studio", address1: "1 Test Lane", address2: "",
+      city: "London", state: "", zip: "", country: "GB", timeZoneId: "Europe/London",
+      latitude: 51.5, longitude: 0
+    };
+    assert.equal((await fetch(`${base}/showrooms`, { method: "POST", headers, body: JSON.stringify({ ...room, longitude: null }) })).status, 400);
+    assert.equal((await fetch(`${base}/showrooms`, { method: "POST", headers, body: JSON.stringify({ ...room, retailerId: "unrelated" }) })).status, 400);
+    const created = await fetch(`${base}/showrooms`, { method: "POST", headers, body: JSON.stringify(room) });
+    assert.equal(created.status, 201);
+    const showroom = await created.json();
+    const gown = store.products()[0];
+    const change = { description: "Botanical organza gown", fabric: "Silk organza", colors: ["Blush"], trim: "Pearl beading", retailerId: room.retailerId, sample: true, inventoryVersion: 1 };
+    const saved = await fetch(`${base}/products/${gown.id}`, { method: "PATCH", headers, body: JSON.stringify(change) });
+    assert.equal(saved.status, 200);
+    assert.equal((await saved.json()).inventoryVersion, 2);
+    assert.equal((await fetch(`${base}/products/${gown.id}`, { method: "PATCH", headers, body: JSON.stringify(change) })).status, 409);
+    store.saveProduct({ ...store.product(gown.id)!, description: "Stale local content", fabric: "Satin", trim: "" });
+    const catalog = await (await fetch(`${base}/catalog`)).json();
+    const live = catalog.products.find((product: { id: string }) => product.id === gown.id);
+    assert.equal(live.description, change.description);
+    assert.equal(live.fabric, change.fabric);
+    assert.equal(live.trim, change.trim);
+    assert.equal(live.showroom.id, showroom.id);
+    assert.equal(live.showroom.longitude, 0);
+    const { id, ...payload } = showroom;
+    const updateRoom = { method: "PATCH", headers, body: JSON.stringify({ ...payload, city: "New city" }) };
+    assert.equal((await fetch(`${base}/showrooms/${id}`, updateRoom)).status, 200);
+    assert.equal((await fetch(`${base}/showrooms/${id}`, updateRoom)).status, 409);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    store.db.close();
+  }
+});

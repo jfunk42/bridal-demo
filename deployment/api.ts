@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { API_PATH, seedProducts, type Catalog } from "@bridal-demo/core";
 import { dressArt } from "../apps/api/src/art.ts";
 import { InventoryError, RemoteInventory, type InventoryGateway } from "../apps/api/src/inventory.ts";
-import { InputError, loginSchema, orderStatusSchema, productSchema, productUpdateSchema, settingsSchema } from "../apps/api/src/schemas.ts";
+import { InputError, loginSchema, orderStatusSchema, productSchema, productUpdateSchema, settingsSchema, showroomSchema } from "../apps/api/src/schemas.ts";
 import { HostedStore, type Database } from "./hosted-store.ts";
 import { HostedAuth } from "./hosted-auth.ts";
 
@@ -11,6 +11,7 @@ export interface RateLimiter {
 }
 interface Env {
   INVENTORY_API_TOKEN: string;
+  INVENTORY_API_BASE?: string;
   ADMIN_PASSWORD_HASH: string;
   DB: Database;
   RATE_LIMIT: RateLimiter;
@@ -37,7 +38,7 @@ async function readJson(request: Request): Promise<unknown> {
 }
 
 export function createPublicApi(inventory: (env: Env) => InventoryGateway = env =>
-  new RemoteInventory("https://demo.jfunk42.com/inventory_api/", env.INVENTORY_API_TOKEN)) {
+  new RemoteInventory(env.INVENTORY_API_BASE || "https://demo.jfunk42.com/inventory_api/", env.INVENTORY_API_TOKEN)) {
   return {
     async fetch(request: Request, env: Env) {
       const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(body, {
@@ -90,6 +91,13 @@ export function createPublicApi(inventory: (env: Env) => InventoryGateway = env 
           return json(catalog);
         }
         if (!await auth.authenticated(request)) return json({ error: "Sign in to the studio to continue." }, 401);
+        if (endpoint === "/showrooms" && method === "GET") return json(await inventory(env).showrooms());
+        const showroomId = endpoint.match(/^\/showrooms\/([1-9]\d*)$/)?.[1];
+        if ((endpoint === "/showrooms" && method === "POST") || (showroomId && method === "PATCH")) {
+          const result = showroomSchema.safeParse(await readJson(request));
+          if (!result.success) throw new InputError(result.error.issues[0].message);
+          return json(await inventory(env).saveShowroom(result.data, showroomId ? Number(showroomId) : undefined), showroomId ? 200 : 201);
+        }
         if (endpoint === "/products" && method === "GET") return json(await inventory(env).catalog(await store.products(true)));
         if (endpoint === "/products" && method === "POST") {
           const result = productSchema.safeParse(await readJson(request));
@@ -103,10 +111,10 @@ export function createPublicApi(inventory: (env: Env) => InventoryGateway = env 
           if (!previous) return json({ error: "Gown not found." }, 404);
           const result = productUpdateSchema.safeParse(await readJson(request));
           if (!result.success) throw new InputError(result.error.issues[0].message);
-          const updated = { ...previous, ...result.data };
-          const product = result.data.stock === undefined
-            ? (await inventory(env).catalog([updated]))[0]
-            : await inventory(env).setStock(updated, result.data.stock, result.data.inventoryVersion);
+          const live = (await inventory(env).catalog([previous]))[0];
+          const updated = { ...live, ...result.data };
+          const changesInventory = ["stock", "description", "fabric", "trim", "colors", "retailerId", "sample"].some(key => Object.hasOwn(result.data, key));
+          const product = changesInventory ? await inventory(env).save(updated, result.data.inventoryVersion) : updated;
           return json(await store.saveProduct(product));
         }
         if (productId && method === "DELETE") {

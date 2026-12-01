@@ -114,6 +114,21 @@ test("hosted sessions authorize persistent content, protect stock versions and r
   assert.equal(published.products.some((product: { id: string }) => product.id === "p-alba"), false);
   const protectedProducts = await (await api.fetch(new Request(`${base}/products`, { headers }), env)).json();
   assert.ok(protectedProducts.some((product: { name: string }) => product.name === "Hosted draft Alba"));
+  assert.equal((await api.fetch(new Request(`${base}/showrooms`), env)).status, 401);
+  const showroom = {
+    retailerId: "bridal-demo:city", name: "Hosted showroom", address1: "1 Test Lane", address2: "",
+    city: "Test City", state: "", zip: "", country: "GB", timeZoneId: "", latitude: 51.5, longitude: 0
+  };
+  assert.equal((await api.fetch(new Request(`${base}/showrooms`, { method: "POST", headers, body: JSON.stringify(showroom) }), env)).status, 201);
+  const descriptors = { description: "Hosted remote description", fabric: "Organza", colors: ["Blush"], trim: "Pearls", retailerId: showroom.retailerId, sample: true, inventoryVersion: 1, published: true };
+  const descriptorUpdate = await api.fetch(new Request(`${base}/products/p-alba`, { method: "PATCH", headers, body: JSON.stringify(descriptors) }), env);
+  assert.equal(descriptorUpdate.status, 200);
+  const liveCatalog = await (await api.fetch(new Request(`${base}/catalog`), env)).json();
+  const alba = liveCatalog.products.find((product: { id: string }) => product.id === "p-alba");
+  assert.equal(alba.trim, "Pearls");
+  assert.equal(alba.fabric, "Organza");
+  assert.equal(alba.showroom.longitude, 0);
+  assert.equal((await api.fetch(new Request(`${base}/products/p-alba`, { method: "PATCH", headers, body: JSON.stringify(descriptors) }), env)).status, 409);
   assert.equal((await api.fetch(new Request(`${base}/products/p-alba`, { method: "DELETE", headers }), env)).status, 200);
   assert.equal((await inventory.catalog([snapshot.products[0]]))[0].stock, snapshot.products[0].stock);
   const signout = await api.fetch(new Request(`${base}/session`, { method: "DELETE", headers }), env);

@@ -17,7 +17,8 @@ export interface Product {
   price: number;
   compareAt: number | null;
   silhouette: (typeof silhouettes)[number];
-  fabric: (typeof fabrics)[number];
+  fabric: string;
+  trim: string;
   sizes: string[];
   colors: string[];
   stock: number;
@@ -26,6 +27,43 @@ export interface Product {
   published: boolean;
   art: number;
   inventoryVersion?: number;
+  retailerId?: string;
+  sample?: boolean;
+  showroom?: Showroom;
+}
+
+export interface Showroom {
+  id: number;
+  locationId?: number;
+  version?: number;
+  retailerId: string;
+  name: string;
+  address1: string;
+  address2: string;
+  city: string;
+  state: string;
+  zip: string;
+  country: string;
+  latitude: number | null;
+  longitude: number | null;
+  timeZoneId: string;
+}
+
+export function findNearbyGowns(products: Product[], origin: { latitude: number; longitude: number }, radiusKm: number) {
+  if (!Number.isFinite(origin.latitude) || Math.abs(origin.latitude) > 90 ||
+      !Number.isFinite(origin.longitude) || Math.abs(origin.longitude) > 180 ||
+      !Number.isFinite(radiusKm) || radiusKm <= 0) throw new Error("Enter valid coordinates and a positive radius.");
+  const radians = (degrees: number) => degrees * Math.PI / 180;
+  return products.flatMap(product => {
+    const location = product.showroom;
+    if (!product.published || product.sample !== true || product.stock <= 0 || !location ||
+        location.latitude === null || location.longitude === null) return [];
+    const a = Math.sin(radians(location.latitude - origin.latitude) / 2) ** 2 +
+      Math.cos(radians(origin.latitude)) * Math.cos(radians(location.latitude)) *
+      Math.sin(radians(location.longitude - origin.longitude) / 2) ** 2;
+    const distanceKm = 6371.0088 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, a))));
+    return distanceKm <= radiusKm ? [{ ...product, distanceKm }] : [];
+  }).sort((a, b) => a.distanceKm - b.distanceKm || a.name.localeCompare(b.name));
 }
 
 export interface Settings {
@@ -75,7 +113,7 @@ export function filterProducts(products: Product[], filters: Filters, favorites:
   const search = filters.search.trim().toLowerCase();
   return products.filter(product =>
     product.published &&
-    (!search || `${product.name} ${product.description} ${product.fabric}`.toLowerCase().includes(search)) &&
+    (!search || `${product.name} ${product.description} ${product.fabric} ${product.colors.join(" ")} ${product.trim}`.toLowerCase().includes(search)) &&
     (!filters.silhouette || product.silhouette === filters.silhouette) &&
     (!filters.fabric || product.fabric === filters.fabric) &&
     product.price <= filters.maxPrice &&
@@ -128,6 +166,7 @@ export const seedProducts: Product[] = [
   fabric: product.fabric as Product["fabric"],
   sizes: ["0", "2", "4", "6", "8", "10", "12", "14", "16", "18", "20", "22", "24", "26", "28"],
   colors: ["Ivory", "Champagne", "Pearl"],
+  trim: "",
   readyToShip: true,
   published: true
 }));

@@ -136,3 +136,69 @@ test("studio creates drafts, publishes, shares settings, and deletes catalog con
   await expect(preview.getByRole("button", { name: `View ${name}`, exact: true })).toHaveCount(0);
   await preview.close();
 });
+
+test("studio gown descriptors and showroom assignments power search and nearby discovery in every storefront", async ({ page, context }) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 51.5, longitude: 0 });
+  await page.goto("http://localhost:3002/admin");
+  await page.getByLabel("Studio password").fill("local-demo");
+  await page.getByRole("button", { name: "Enter the studio" }).click();
+  await page.getByRole("button", { name: "Showrooms", exact: true }).click();
+  await page.getByRole("button", { name: "+ Add showroom", exact: true }).click();
+  const suffix = Date.now();
+  const showroom = `Discovery studio ${suffix}`;
+  await page.getByLabel("Showroom name", { exact: true }).fill(showroom);
+  await page.getByLabel("Retailer ID").fill(`bridal-demo:discovery-${suffix}`);
+  await page.getByLabel("Address line 1", { exact: true }).fill("1 Test Lane");
+  await page.getByLabel("City", { exact: true }).fill("Test City");
+  await page.getByLabel("Country", { exact: true }).fill("GB");
+  await page.getByLabel("Showroom latitude", { exact: true }).fill("51.5");
+  await page.getByLabel("Showroom longitude", { exact: true }).fill("0");
+  await page.getByRole("button", { name: "Save showroom", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Showroom saved");
+  await page.getByRole("button", { name: "Gowns & inventory", exact: true }).click();
+  await page.getByRole("button", { name: "+ Add a gown", exact: true }).click();
+  const name = `Nearby study ${suffix}`;
+  await page.getByLabel("Gown name", { exact: true }).fill(name);
+  await page.getByLabel("The story", { exact: true }).fill("Moonlit botanical draping for a modern ceremony.");
+  await page.getByLabel("Fabric", { exact: true }).fill("Silk organza");
+  await page.getByLabel("Trim").fill("Crystalseed embroidery");
+  await page.getByLabel("Colors, separated by commas", { exact: true }).fill("Moonstone");
+  await page.getByLabel("Retailer / showroom").selectOption(`bridal-demo:discovery-${suffix}`);
+  await page.getByLabel("Published on storefronts").check();
+  await page.getByLabel("Quick-ship eligible").uncheck();
+  await page.getByLabel("Try-on sample", { exact: true }).check();
+  await page.getByRole("button", { name: "Save gown", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Gown saved");
+  const preview = await context.newPage();
+  for (const port of [3000, 3001, 3002]) {
+    await preview.goto(`http://localhost:${port}`);
+    if (port === 3001) await expect(preview.locator(".storefront")).toHaveAttribute("aria-busy", "false");
+    await preview.getByRole("button", { name: "Find gown near me", exact: true }).click();
+    await expect(preview.getByRole("status")).toContainText("Nearest samples within");
+    await expect(preview.getByRole("checkbox", { name: "Ready to ship only", exact: true })).not.toBeChecked();
+    for (const term of ["Moonlit", "organza", "Moonstone", "Crystalseed"]) {
+      await preview.getByRole("searchbox", { name: "Search gowns", exact: true }).fill(term);
+      await expect(preview.getByRole("button", { name: `View ${name}`, exact: true })).toBeVisible();
+    }
+    const card = preview.locator(".product-card").filter({ has: preview.getByRole("button", { name: `View ${name}`, exact: true }) });
+    await expect(card).toContainText(showroom);
+    await expect(card).toContainText("0.0 km away");
+    await preview.getByRole("button", { name: `View ${name}`, exact: true }).click();
+    await expect(preview.getByRole("dialog")).toContainText("Crystalseed embroidery");
+    await expect(preview.getByRole("dialog")).toContainText("Moonstone");
+    await preview.getByRole("button", { name: "Close dialog", exact: true }).first().click();
+    await preview.getByText("Enter coordinates instead", { exact: true }).click();
+    await preview.getByLabel("Latitude", { exact: true }).fill("0");
+    await preview.getByLabel("Longitude", { exact: true }).fill("0");
+    await preview.getByRole("button", { name: "Search nearby", exact: true }).click();
+    await expect(preview.getByRole("button", { name: `View ${name}`, exact: true })).toHaveCount(0);
+    await preview.getByRole("button", { name: "Clear nearby", exact: true }).first().click();
+    await expect(preview.getByRole("button", { name: `View ${name}`, exact: true })).toBeVisible();
+  }
+  await preview.close();
+  await page.getByRole("button", { name: `Edit ${name}`, exact: true }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Delete gown", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Gown removed");
+});

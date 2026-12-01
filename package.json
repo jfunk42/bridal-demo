@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit && npm run typecheck -w @bridal-demo/remix && npm run typecheck -w @bridal-demo/nuxt && npm run typecheck -w @bridal-demo/next",
     "lint": "eslint .",
     "inventory:seed": "node --env-file-if-exists=.env apps/api/src/seed-inventory.ts",
+    "inventory:seed:showrooms": "node --env-file-if-exists=.env apps/api/src/seed-showrooms.ts",
     "check": "npm test && npm run lint && npm run typecheck",
     "catalog:export": "node deployment/export-catalog.mjs",
     "admin:provision": "node deployment/provision-admin.mjs",

@@ -6,7 +6,7 @@ import { API_PATH, seedProducts } from "@bridal-demo/core";
 import { Store, InputError } from "./store.ts";
 import { dressArt } from "./art.ts";
 import { configuredInventory, InventoryError, type InventoryGateway } from "./inventory.ts";
-import { loginSchema, orderSchema, orderStatusSchema, productSchema, productUpdateSchema, settingsSchema } from "./schemas.ts";
+import { loginSchema, orderSchema, orderStatusSchema, productSchema, productUpdateSchema, settingsSchema, showroomSchema } from "./schemas.ts";
 const hash = (value: string) => createHash("sha256").update(value).digest();
 
 export function createApp(store: Store, inventory: InventoryGateway, password = "local-demo") {
@@ -91,6 +91,13 @@ export function createApp(store: Store, inventory: InventoryGateway, password = 
         return json(res, 201, store.placeOrder(result.data.items, result.data.storefront, await inventory.catalog(store.products())));
       }
       if (!loggedIn(req)) return json(res, 401, { error: "Sign in to the studio to continue." });
+      if (route === "/showrooms" && method === "GET") return json(res, 200, await inventory.showrooms());
+      const showroomId = route.match(/^\/showrooms\/([1-9]\d*)$/)?.[1];
+      if ((route === "/showrooms" && method === "POST") || (showroomId && method === "PATCH")) {
+        const result = showroomSchema.safeParse(await read(req));
+        if (!result.success) throw new InputError(result.error.issues[0].message);
+        return json(res, showroomId ? 200 : 201, await inventory.saveShowroom(result.data, showroomId ? Number(showroomId) : undefined));
+      }
       if (route === "/products" && method === "GET") return json(res, 200, await inventory.catalog(store.products(true)));
       if (route === "/products" && method === "POST") {
         const result = productSchema.safeParse(await read(req));
@@ -105,10 +112,10 @@ export function createApp(store: Store, inventory: InventoryGateway, password = 
         if (!previous) return json(res, 404, { error: "Gown not found." });
         const result = productUpdateSchema.safeParse(await read(req));
         if (!result.success) throw new InputError(result.error.issues[0].message);
-        const updated = { ...previous, ...result.data };
-        const product = result.data.stock === undefined
-          ? (await inventory.catalog([updated]))[0]
-          : await inventory.setStock(updated, result.data.stock, result.data.inventoryVersion);
+        const live = (await inventory.catalog([previous]))[0];
+        const updated = { ...live, ...result.data };
+        const changesInventory = ["stock", "description", "fabric", "trim", "colors", "retailerId", "sample"].some(key => Object.hasOwn(result.data, key));
+        const product = changesInventory ? await inventory.save(updated, result.data.inventoryVersion) : updated;
         store.saveProduct(product);
         return json(res, 200, product);
       }

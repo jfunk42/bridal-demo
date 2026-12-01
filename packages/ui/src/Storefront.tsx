@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  API_BASE, api, defaultFilters, fabrics, filterProducts, money, productImage, silhouettes, storefrontLinks,
+  API_BASE, api, defaultFilters, fabrics, filterProducts, findNearbyGowns, money, productImage, silhouettes, storefrontLinks,
   type CartItem, type Catalog, type Filters, type Order, type Product
 } from "@bridal-demo/core";
 
@@ -53,9 +53,19 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
   const [busy, setBusy] = useState(false);
   const [order, setOrder] = useState<Order | null>(null);
   const [mobileFilters, setMobileFilters] = useState(false);
+  const [origin, setOrigin] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
+  const [radiusKm, setRadiusKm] = useState(100);
+  const [nearbyError, setNearbyError] = useState("");
+  const [locating, setLocating] = useState(false);
+  const locationRequest = useRef(0);
   const brand = variant === "retail" ? "IVORY & FORM" : "aisle / archive";
   const storageKey = `bridal-favorites-${variant}`;
-  const products = filterProducts(catalog.products, filters, favorites);
+  const filteredProducts = filterProducts(catalog.products, filters, favorites);
+  const nearbyProducts = origin ? findNearbyGowns(filteredProducts, origin, radiusKm) : null;
+  const products = nearbyProducts ?? filteredProducts;
+  const fabricOptions = Array.from(new Set([...fabrics, ...catalog.products.map(product => product.fabric)])).sort();
   const cartTotal = cart.reduce((total, item) => total + (catalog.products.find(product => product.id === item.productId)?.price ?? 0) * item.quantity, 0);
 
   useEffect(() => {
@@ -65,6 +75,34 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
       else setNotice("Saved favorites could not be read. You can start a new list.");
     } catch { setNotice("Browser storage is unavailable. Favorites will last for this visit."); }
   }, [storageKey]);
+  useEffect(() => () => { locationRequest.current += 1; }, []);
+
+  const clearNearby = () => {
+    locationRequest.current += 1; setOrigin(null); setLocating(false); setNearbyError("");
+  };
+  const locate = () => {
+    const request = ++locationRequest.current;
+    setNearbyError("");
+    if (!navigator.geolocation) { setNearbyError("Geolocation is unavailable. Enter coordinates below instead."); return; }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(position => {
+      if (request !== locationRequest.current) return;
+      const { latitude, longitude } = position.coords;
+      setOrigin({ latitude, longitude }); setLatitude(String(latitude)); setLongitude(String(longitude)); setLocating(false); setFilters(previous => ({ ...previous, readyOnly: false }));
+    }, reason => {
+      if (request !== locationRequest.current) return;
+      setLocating(false);
+      setNearbyError(reason.code === 1 ? "Location permission denied. Enter coordinates below instead." : "Your location could not be determined. Enter coordinates below instead.");
+    }, { timeout: 10000, maximumAge: 60000 });
+  };
+  const useCoordinates = (event: React.FormEvent) => {
+    event.preventDefault();
+    const lat = Number(latitude), lon = Number(longitude);
+    if (!latitude.trim() || !longitude.trim() || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      setNearbyError("Enter both latitude (−90 to 90) and longitude (−180 to 180)."); return;
+    }
+    locationRequest.current += 1; setLocating(false); setNearbyError(""); setOrigin({ latitude: lat, longitude: lon }); setFilters(previous => ({ ...previous, readyOnly: false }));
+  };
 
   const filter = <K extends keyof Filters>(key: K, value: Filters[K]) => setFilters(previous => ({ ...previous, [key]: value }));
   const favorite = (id: string) => {
@@ -74,11 +112,14 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
     catch { setNotice("Your favorite is saved for this visit; browser storage is unavailable."); }
   };
   const view = (product: Product) => {
-    setSelected(product); setSize(product.sizes.includes("8") ? "8" : product.sizes[0]);
-    setColor(product.colors[0]); setError("");
+    setSelected(product); setSize(product.sizes.includes("8") ? "8" : product.sizes[0] ?? "");
+    setColor(product.colors[0] ?? ""); setError("");
   };
   const add = () => {
     if (!selected) return;
+    if (!selected.sizes.includes(size) || !selected.colors.includes(color)) {
+      setError("A listed size and color are required. Contact the showroom if these details are missing."); return;
+    }
     const quantity = cart.filter(item => item.productId === selected.id).reduce((total, item) => total + item.quantity, 0);
     if (quantity >= Math.min(selected.stock, 5)) { setError("You have reached the available quantity for this gown."); return; }
     const index = cart.findIndex(item => item.productId === selected.id && item.size === size && item.color === color);
@@ -147,16 +188,23 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
         <div className="breadcrumbs">Home <span>/</span> Bridal <span>/</span> Quick ship</div>
         <div className="collection-heading"><div><span className="eyebrow">YOUR FOREVER STARTS HERE</span><h2>{catalog.settings.collectionTitle}</h2><p>Exceptional gowns. A shorter wait. Entirely you.</p></div><div className="collection-mark" aria-hidden="true">a love<br /><em>on time.</em></div></div>
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notice"><Icon name="close" size={16} /></button></div>}
+        <section className="nearby-panel" aria-labelledby="nearby-title">
+          <div><span className="eyebrow">TRY IT ON, CLOSER TO HOME</span><h3 id="nearby-title">Find gown near me</h3><p>Discover in-stock samples at showrooms with a known location. Contact the showroom to confirm sample availability before visiting.</p></div>
+          <div className="nearby-controls"><button className="button primary" onClick={locate} disabled={locating}>{locating ? "Finding your location..." : "Find gown near me"}</button><label className="field-label">Search radius<select aria-label="Search radius" value={radiusKm} onChange={event => setRadiusKm(Number(event.target.value))}>{[25, 50, 100, 250, 500].map(value => <option key={value} value={value}>{value} km</option>)}</select></label><button className="text-button" onClick={clearNearby}>Clear nearby</button></div>
+          <details><summary>Enter coordinates instead</summary><form className="nearby-coordinate-form" onSubmit={useCoordinates}><label className="field-label">Latitude<input type="number" step="any" min="-90" max="90" required value={latitude} onChange={event => setLatitude(event.target.value)} /></label><label className="field-label">Longitude<input type="number" step="any" min="-180" max="180" required value={longitude} onChange={event => setLongitude(event.target.value)} /></label><button className="button secondary">Search nearby</button></form></details>
+          {nearbyError && <p className="error" role="alert">{nearbyError}</p>}
+          {origin && <p className="nearby-status" role="status">Nearest samples within {radiusKm} km of {origin.latitude.toFixed(4)}, {origin.longitude.toFixed(4)}. {products.length} matching gowns. Nearest first; other collection filters still apply.</p>}
+        </section>
         <div className="catalog-toolbar">
           <div><button className="filter-toggle" onClick={() => setMobileFilters(!mobileFilters)} aria-expanded={mobileFilters}><Icon name="tune" size={17} /> Filters</button><span className="results-count">{products.length} gowns to fall for</span></div>
-          <label className="sort-label">Sort by <select aria-label="Sort gowns" value={filters.sort} onChange={event => filter("sort", event.target.value)}><option value="featured">Featured</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="name">Name</option></select></label>
+          {origin ? <span className="results-count">Nearest first</span> : <label className="sort-label">Sort by <select aria-label="Sort gowns" value={filters.sort} onChange={event => filter("sort", event.target.value)}><option value="featured">Featured</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="name">Name</option></select></label>}
         </div>
         <div className="catalog-layout">
           <aside className={`filters ${mobileFilters ? "filters-open" : ""}`} aria-label="Filter gowns">
             <label className="search-field"><Icon name="search" size={17} /><input type="search" placeholder="Find your favorite..." aria-label="Search gowns" value={filters.search} onChange={event => filter("search", event.target.value)} /></label>
             <label className="check-label quick-filter"><input type="checkbox" checked={filters.readyOnly} onChange={event => filter("readyOnly", event.target.checked)} /> Ready to ship only</label>
             <fieldset><legend>Silhouette</legend>{silhouettes.map(value => <label className="check-label" key={value}><input type="radio" name="silhouette" checked={filters.silhouette === value} onChange={() => filter("silhouette", value)} />{value}</label>)}</fieldset>
-            <fieldset><legend>Fabric &amp; feeling</legend><select aria-label="Filter by fabric" value={filters.fabric} onChange={event => filter("fabric", event.target.value)}><option value="">All fabrics</option>{fabrics.map(value => <option key={value}>{value}</option>)}</select></fieldset>
+            <fieldset><legend>Fabric &amp; feeling</legend><select aria-label="Filter by fabric" value={filters.fabric} onChange={event => filter("fabric", event.target.value)}><option value="">All fabrics</option>{fabricOptions.map(value => <option key={value}>{value}</option>)}</select></fieldset>
             <fieldset><legend>Your budget</legend><label className="range-label">Up to {money(filters.maxPrice)}<input aria-label="Maximum price" type="range" min="90000" max="300000" step="10000" value={filters.maxPrice} onChange={event => filter("maxPrice", Number(event.target.value))} /></label></fieldset>
             <button className="text-button clear-filters" onClick={() => setFilters({ ...defaultFilters })}>Clear all filters</button>
             <div className="stylist-note"><span className="eyebrow">A NOTE FROM THE STUDIO</span><p>The right dress feels like a little more <em>you.</em></p><button className="text-button" onClick={() => setInfo("Finding your fit")}>Let&apos;s find your fit <span aria-hidden="true">&rarr;</span></button></div>
@@ -171,15 +219,17 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
               {products.map((product, index) => <article className="product-card" key={product.id}>
                 <div className="product-visual">
                   <button className="product-image-button" onClick={() => view(product)} aria-label={`View ${product.name}`}><img src={productImage(product, apiBase)} alt={`${product.name}, an illustrated ${product.fabric.toLowerCase()} ${product.silhouette.toLowerCase()} gown`} loading={index > 3 ? "lazy" : "eager"} width="600" height="800" /></button>
-                  <span className="product-badge">{product.compareAt ? "A lovely little saving" : product.featured ? "The favorites edit" : "Ready to ship"}</span>
+                  <span className="product-badge">{product.compareAt ? "A lovely little saving" : product.featured ? "The favorites edit" : product.readyToShip && product.stock > 0 ? "Ready to ship" : product.sample ? "Try-on sample" : "The collection"}</span>
                   <button className={`favorite-button ${favorites.includes(product.id) ? "is-favorite" : ""}`} onClick={() => favorite(product.id)} aria-label={`${favorites.includes(product.id) ? "Unsave" : "Save"} ${product.name}`} aria-pressed={favorites.includes(product.id)}><Icon name="heart" size={18} /></button>
                   <button className="quick-view" onClick={() => view(product)}>Meet {product.name} <Icon name="arrow" size={16} /></button>
                 </div>
                 <div className="product-meta"><div><button className="product-name" onClick={() => view(product)}>{product.name}</button><p>{product.fabric} &middot; {product.silhouette}</p></div><div className="product-price">{money(product.price)}{product.compareAt && <del>{money(product.compareAt)}</del>}</div></div>
-                <div className="product-bottom"><span className="swatch ivory" /><span className="swatch champagne" /><span className="swatch pearl" /><span>3 considered shades</span><span className="ship-dot" title="Ready to ship" /></div>
+                <div className="product-bottom"><span>{product.colors.join(" · ") || "Colors not specified"}</span></div>
+                {product.trim && <p className="gown-trim">Trim: {product.trim}</p>}
+                {product.showroom && <div className="showroom-summary"><strong>{product.showroom.name}</strong><span>{[product.showroom.address1, product.showroom.address2, product.showroom.city, product.showroom.state, product.showroom.zip, product.showroom.country].filter(Boolean).join(", ") || "Address not available"}</span>{nearbyProducts?.find(item => item.id === product.id) && <b>{nearbyProducts.find(item => item.id === product.id)!.distanceKm.toFixed(1)} km away</b>}<small>Contact the showroom to confirm sample availability.</small></div>}
               </article>)}
             </div>
-            {!products.length && <div className="empty-state"><Icon name="search" size={32} /><h3>A little room for possibility.</h3><p>No gowns match this combination. Try another silhouette or a little more room in your budget.</p><button className="button secondary" onClick={() => setFilters({ ...defaultFilters })}>Reset filters</button></div>}
+            {!products.length && <div className="empty-state"><Icon name="search" size={32} /><h3>A little room for possibility.</h3><p>{origin ? "No located, in-stock samples match these filters within your radius. Try a wider radius, change your filters, or clear nearby to browse all gowns." : "No gowns match this combination. Try another silhouette or a little more room in your budget."}</p><button className="button secondary" onClick={() => setFilters({ ...defaultFilters })}>Reset filters</button>{origin && <button className="button secondary" onClick={clearNearby}>Clear nearby</button>}</div>}
             <p className="collection-end">You&apos;ve met the collection. Your story comes next.</p>
           </div>
         </div>
@@ -189,6 +239,7 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
     <footer className="shop-footer"><div className="wordmark">{brand}<span>A BEAUTIFUL BEGINNING</span></div><p>An original storefront concept. All gowns are illustrated.<br />{publicDemo ? "Read-only storefront preview. Manage the collection in the studio." : "Demo enquiries only \u2014 no payment is collected."}</p><div><button onClick={() => setInfo("Finding your fit")}>Fit &amp; sizing</button><button onClick={() => setInfo("A shorter wait, beautifully considered")}>Shipping</button>{links.studio && <a href={links.studio}>Studio admin</a>}</div></footer>
 
     <Modal open={!!selected} onClose={() => setSelected(null)} className="product-dialog">
+      {selected && <div className="detail-location"><p><strong>Colors:</strong> {selected.colors.join(", ") || "Not specified"}<br /><strong>Trim:</strong> {selected.trim || "Not specified"}</p>{selected.showroom && <div className="showroom-summary"><strong>{selected.showroom.name}</strong><span>{[selected.showroom.address1, selected.showroom.address2, selected.showroom.city, selected.showroom.state, selected.showroom.zip, selected.showroom.country].filter(Boolean).join(", ") || "Address not available"}</span>{nearbyProducts?.find(item => item.id === selected.id) && <b>{nearbyProducts.find(item => item.id === selected.id)!.distanceKm.toFixed(1)} km away</b>}<small>Contact the showroom to confirm sample availability before visiting.</small></div>}</div>}
       {selected && <div className="product-detail"><img src={productImage(selected, apiBase)} alt={`Original ${selected.name} gown illustration`} /><div className="detail-copy"><span className="eyebrow">THE QUICK-SHIP COLLECTION</span><h2 id="dress-title">{selected.name}</h2><div className="detail-price">{money(selected.price)} {selected.compareAt && <del>{money(selected.compareAt)}</del>}</div><p>{selected.description}</p><div className="detail-specs"><span>{selected.silhouette}</span><span>{selected.fabric}</span><span>{selected.stock} available</span></div><label className="field-label">Your size<select aria-label="Choose size" value={size} onChange={event => setSize(event.target.value)}>{selected.sizes.map(value => <option key={value}>{value}</option>)}</select></label><label className="field-label">Your shade<select aria-label="Choose color" value={color} onChange={event => setColor(event.target.value)}>{selected.colors.map(value => <option key={value}>{value}</option>)}</select></label>{error && <p role="alert" className="error">{error}</p>}<button className="button primary full-width" onClick={add} disabled={!selected.stock}>Add to bag <Icon name="bag" size={18} /></button><small>Complimentary shipping. Leaves the studio in {catalog.settings.shippingDays} days. This is a demo enquiry, not a purchase.</small></div></div>}
     </Modal>
     <Modal open={bagOpen} onClose={() => setBagOpen(false)} className="bag-dialog">
@@ -200,6 +251,6 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
         </>}
       </div>
     </Modal>
-    <Modal open={!!info} onClose={() => setInfo("")} className="info-dialog"><span className="eyebrow">FROM THE STUDIO</span><h2>{info}</h2><p>Explore the edit at your own pace. Every gown offers sizes 0&ndash;28 and three considered shades. Select a gown to see its fabric, silhouette, and current availability.</p><p>Quick-ship styles leave the studio in approximately {catalog.settings.shippingDays} days. This local demo uses original illustrations and does not accept payments or real appointments.</p><button className="button secondary" onClick={() => setInfo("")}>Back to the collection</button></Modal>
+    <Modal open={!!info} onClose={() => setInfo("")} className="info-dialog"><span className="eyebrow">FROM THE STUDIO</span><h2>{info}</h2><p>Explore the edit at your own pace. Select a gown to see its available sizes, colors, fabric, trim, silhouette, and current availability.</p><p>Quick-ship styles leave the studio in approximately {catalog.settings.shippingDays} days. This local demo uses original illustrations and does not accept payments or real appointments.</p><button className="button secondary" onClick={() => setInfo("")}>Back to the collection</button></Modal>
   </div>;
 }
