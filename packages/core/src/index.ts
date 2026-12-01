@@ -102,7 +102,7 @@ export interface Order {
 
 export interface Filters {
   search: string;
-  silhouette: string;
+  silhouette: Product["silhouette"][];
   fabric: string;
   maxPrice: number;
   readyOnly: boolean;
@@ -111,7 +111,7 @@ export interface Filters {
 }
 
 export const defaultFilters: Filters = {
-  search: "", silhouette: "", fabric: "", maxPrice: 300000,
+  search: "", silhouette: [], fabric: "", maxPrice: 300000,
   readyOnly: true, favoritesOnly: false, sort: "featured"
 };
 
@@ -120,7 +120,7 @@ export function filterProducts(products: Product[], filters: Filters, favorites:
   return products.filter(product =>
     product.published &&
     (!search || `${product.name} ${product.description} ${product.fabric} ${product.colors.join(" ")} ${product.trim}`.toLowerCase().includes(search)) &&
-    (!filters.silhouette || product.silhouette === filters.silhouette) &&
+    (!filters.silhouette.length || filters.silhouette.includes(product.silhouette)) &&
     (!filters.fabric || product.fabric === filters.fabric) &&
     product.price <= filters.maxPrice &&
     (!filters.readyOnly || (product.readyToShip && product.stock > 0)) &&

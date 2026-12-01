@@ -94,8 +94,8 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
       setNearbyError(reason.code === 1 ? "Location permission denied. Enter an address or ZIP code below instead." : "Your location could not be determined. Enter an address or ZIP code below instead.");
     }, { timeout: 10000, maximumAge: 60000 });
   };
-  const useAddress = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const useAddress = async (event?: React.FormEvent) => {
+    event?.preventDefault();
     const request = ++locationRequest.current;
     setLocating(true); setNearbyError(""); setOrigin(null);
     try {
@@ -105,6 +105,11 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
     } catch (reason) {
       if (request === locationRequest.current) setNearbyError(reason instanceof Error ? reason.message : "The address could not be found.");
     } finally { if (request === locationRequest.current) setLocating(false); }
+  };
+  const toggleNearby = () => {
+    if (origin || locating) clearNearby();
+    else if (address.trim()) void useAddress();
+    else locate();
   };
 
   const filter = <K extends keyof Filters>(key: K, value: Filters[K]) => setFilters(previous => ({ ...previous, [key]: value }));
@@ -184,7 +189,7 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
         <div className="discovery-grid">
           <a href="#collection" onClick={() => setFilters({ ...defaultFilters, fabric: "Lace" })}><img src={`${apiBase}/media/study-1.svg`} alt="Botanical lace gown study" loading="lazy" width="600" height="800" /><div><span className="eyebrow">THE ROMANTIC</span><h3>In full bloom</h3><span className="discovery-link">Discover lace <Icon name="arrow" size={16} /></span></div></a>
           <a href="#collection" onClick={() => setFilters({ ...defaultFilters, fabric: "Satin" })}><img src={`${apiBase}/media/study-0.svg`} alt="Sculptural satin gown study" loading="lazy" width="600" height="800" /><div><span className="eyebrow">THE MODERN MUSE</span><h3>Less, but lovely</h3><span className="discovery-link">Meet satin <Icon name="arrow" size={16} /></span></div></a>
-          <a href="#collection" onClick={() => setFilters({ ...defaultFilters, silhouette: "Ball gown" })}><img src={`${apiBase}/media/study-2.svg`} alt="Full-skirted mikado gown study" loading="lazy" width="600" height="800" /><div><span className="eyebrow">THE GRAND GESTURE</span><h3>A little more magic</h3><span className="discovery-link">Explore ball gowns <Icon name="arrow" size={16} /></span></div></a>
+          <a href="#collection" onClick={() => setFilters({ ...defaultFilters, silhouette: ["Ball gown"] })}><img src={`${apiBase}/media/study-2.svg`} alt="Full-skirted mikado gown study" loading="lazy" width="600" height="800" /><div><span className="eyebrow">THE GRAND GESTURE</span><h3>A little more magic</h3><span className="discovery-link">Explore ball gowns <Icon name="arrow" size={16} /></span></div></a>
         </div>
       </section>}
       <section id="collection" className="collection">
@@ -193,7 +198,7 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notice"><Icon name="close" size={16} /></button></div>}
         <section className="nearby-panel" aria-labelledby="nearby-title">
           <div><span className="eyebrow">TRY IT ON, CLOSER TO HOME</span><h3 id="nearby-title">Find gown near me</h3><p>Discover in-stock samples at showrooms with a known location. Contact the showroom to confirm sample availability before visiting.</p></div>
-          <div className="nearby-controls"><button className="button primary" onClick={locate} disabled={locating}>{locating ? "Finding your location..." : "Find gown near me"}</button><label className="field-label">Search radius<select aria-label="Search radius" value={radiusKm} onChange={event => setRadiusKm(Number(event.target.value))}>{[25, 50, 100, 250, 500].map(value => <option key={value} value={value}>{value} km</option>)}</select></label><button className="text-button" onClick={clearNearby}>Clear nearby</button></div>
+          <div className="nearby-controls"><button className="button primary" onClick={locate} disabled={locating}>{locating ? "Finding your location..." : "Use my location"}</button><label className="field-label">Search radius<select aria-label="Search radius" value={radiusKm} onChange={event => setRadiusKm(Number(event.target.value))}>{[25, 50, 100, 250, 500].map(value => <option key={value} value={value}>{value} km</option>)}</select></label><button className="text-button" onClick={clearNearby}>Clear nearby</button></div>
           <form className="nearby-address-form" onSubmit={useAddress}><label className="field-label">Address or ZIP code<input type="text" required minLength={2} maxLength={500} placeholder="e.g. 84003 or a street address" value={address} onChange={event => { setAddress(event.target.value); clearNearby(); }} /></label><button className="button secondary" disabled={locating}>{locating ? "Finding location..." : "Search nearby"}</button></form>
           <p className="location-help">Address searches are sent to <span className="google-attribution" translate="no">Google Maps</span> only when you search. ZIP codes use an approximate area centre; your search is not saved.</p>
           {nearbyError && <p className="error" role="alert">{nearbyError}</p>}
@@ -206,16 +211,17 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
         <div className="catalog-layout">
           <aside className={`filters ${mobileFilters ? "filters-open" : ""}`} aria-label="Filter gowns">
             <label className="search-field"><Icon name="search" size={17} /><input type="search" placeholder="Find your favorite..." aria-label="Search gowns" value={filters.search} onChange={event => filter("search", event.target.value)} /></label>
-            <label className="check-label quick-filter"><input type="checkbox" checked={filters.readyOnly} onChange={event => filter("readyOnly", event.target.checked)} /> Ready to ship only</label>
-            <fieldset><legend>Silhouette</legend>{silhouettes.map(value => <label className="check-label" key={value}><input type="radio" name="silhouette" checked={filters.silhouette === value} onChange={() => filter("silhouette", value)} />{value}</label>)}</fieldset>
+            <div><label className="check-label"><input type="checkbox" checked={!!origin || locating} onChange={toggleNearby} /> Near me</label>
+            <label className="check-label quick-filter"><input type="checkbox" checked={filters.readyOnly} onChange={event => filter("readyOnly", event.target.checked)} /> Ready to ship only</label></div>
+            <fieldset><legend>Silhouette</legend>{silhouettes.map(value => <label className="check-label" key={value}><input type="checkbox" checked={filters.silhouette.includes(value)} onChange={event => filter("silhouette", event.target.checked ? [...filters.silhouette, value] : filters.silhouette.filter(item => item !== value))} />{value}</label>)}</fieldset>
             <fieldset><legend>Fabric &amp; feeling</legend><select aria-label="Filter by fabric" value={filters.fabric} onChange={event => filter("fabric", event.target.value)}><option value="">All fabrics</option>{fabricOptions.map(value => <option key={value}>{value}</option>)}</select></fieldset>
             <fieldset><legend>Your budget</legend><label className="range-label">Up to {money(filters.maxPrice)}<input aria-label="Maximum price" type="range" min="90000" max="300000" step="10000" value={filters.maxPrice} onChange={event => filter("maxPrice", Number(event.target.value))} /></label></fieldset>
             <button className="text-button clear-filters" onClick={() => setFilters({ ...defaultFilters })}>Clear all filters</button>
             <div className="stylist-note"><span className="eyebrow">A NOTE FROM THE STUDIO</span><p>The right dress feels like a little more <em>you.</em></p><button className="text-button" onClick={() => setInfo("Finding your fit")}>Let&apos;s find your fit <span aria-hidden="true">&rarr;</span></button></div>
           </aside>
           <div className="products-area">
-            {(filters.silhouette || filters.favoritesOnly || filters.fabric) && <div className="active-filters">
-              {filters.silhouette && <button onClick={() => filter("silhouette", "")}>{filters.silhouette} &times;</button>}
+            {(filters.silhouette.length > 0 || filters.favoritesOnly || filters.fabric) && <div className="active-filters">
+              {filters.silhouette.map(value => <button key={value} aria-label={`Remove ${value} filter`} onClick={() => filter("silhouette", filters.silhouette.filter(item => item !== value))}>{value} &times;</button>)}
               {filters.fabric && <button onClick={() => filter("fabric", "")}>{filters.fabric} &times;</button>}
               {filters.favoritesOnly && <button onClick={() => filter("favoritesOnly", false)}>Saved gowns &times;</button>}
             </div>}

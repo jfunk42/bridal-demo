@@ -5,10 +5,17 @@ import { defaultFilters, filterProducts, findNearbyGowns, seedProducts, type Sho
 test("catalog combines search, silhouette, price and favorites without mutating input", () => {
   const products = [...seedProducts];
   const result = filterProducts(products, {
-    ...defaultFilters, search: "ALBA", silhouette: "A-line", maxPrice: 130000, favoritesOnly: true
+    ...defaultFilters, search: "ALBA", silhouette: ["A-line"], maxPrice: 130000, favoritesOnly: true
   }, ["p-alba"]);
   assert.deepEqual(result.map(product => product.id), ["p-alba"]);
   assert.deepEqual(products, seedProducts);
+});
+
+test("multiple silhouettes match any selection while other filters still combine", () => {
+  const result = filterProducts(seedProducts, { ...defaultFilters, silhouette: ["A-line", "Ball gown"] });
+  assert.deepEqual(result.map(product => product.id), ["p-alba", "p-margot", "p-flora", "p-iris", "p-seren"]);
+  assert.deepEqual(filterProducts(seedProducts, { ...defaultFilters, silhouette: ["A-line", "Ball gown"], fabric: "Tulle" }).map(product => product.id), ["p-flora", "p-seren"]);
+  assert.equal(filterProducts(seedProducts, { ...defaultFilters, silhouette: [] }).length, seedProducts.length);
 });
 
 test("quick-ship excludes unavailable products and sorting uses numeric prices", () => {

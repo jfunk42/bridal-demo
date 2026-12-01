@@ -26,6 +26,38 @@ for (const [label, port] of [["retail", 3000], ["atelier", 3001], ["editorial", 
     await expect(page.getByRole("status")).toContainText("no stock");
     expect(errors).toEqual([]);
   });
+
+  test(`${label} supports multiple silhouette checkboxes and stacks Near me above Ready to ship`, async ({ page }) => {
+    await page.goto(`http://localhost:${port}`);
+    if (port === 3001) await expect(page.locator(".storefront")).toHaveAttribute("aria-busy", "false");
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    await page.getByRole("checkbox", { name: "A-line", exact: true }).check();
+    await page.getByRole("checkbox", { name: "Ball gown", exact: true }).check();
+    await expect(page.getByRole("button", { name: "View Alba", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "View Margot", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "View Celeste", exact: true })).toHaveCount(0);
+    await page.getByRole("checkbox", { name: "A-line", exact: true }).uncheck();
+    await expect(page.getByRole("checkbox", { name: "Ball gown", exact: true })).toBeChecked();
+    await expect(page.getByRole("button", { name: "View Alba", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Remove Ball gown filter", exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: "Ball gown", exact: true })).not.toBeChecked();
+    await expect(page.getByRole("button", { name: "View Celeste", exact: true })).toBeVisible();
+    await page.getByRole("checkbox", { name: "A-line", exact: true }).check();
+    await page.getByRole("checkbox", { name: "Ball gown", exact: true }).check();
+    await page.getByRole("button", { name: "Clear all filters", exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: "A-line", exact: true })).not.toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "Ball gown", exact: true })).not.toBeChecked();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (width === 390) await page.getByRole("button", { name: /Filters/ }).first().click();
+      const near = page.getByRole("checkbox", { name: "Near me", exact: true });
+      await expect(near).toBeVisible();
+      expect(await near.evaluate(input => input.parentElement?.nextElementSibling?.textContent?.trim())).toBe("Ready to ship only");
+      const nearBox = await near.boundingBox();
+      const readyBox = await page.getByRole("checkbox", { name: "Ready to ship only", exact: true }).boundingBox();
+      expect(nearBox!.y + nearBox!.height).toBeLessThanOrEqual(readyBox!.y);
+    }
+  });
 }
 
 test("editorial discovery and silhouette shopping connect to the live filters", async ({ page }) => {
@@ -42,7 +74,7 @@ test("editorial discovery and silhouette shopping connect to the live filters", 
   await page.goto("http://localhost:3001");
   await expect(page.locator(".storefront")).toHaveAttribute("aria-busy", "false");
   await page.getByRole("link", { name: "Shop Ball gown", exact: true }).click();
-  await expect(page.getByRole("radio", { name: "Ball gown", exact: true })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Ball gown", exact: true })).toBeChecked();
   await expect(page.getByRole("button", { name: "View Margot", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "View Alba", exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Under $1,500", exact: true }).click();
@@ -187,7 +219,7 @@ test("studio gown descriptors and showroom assignments power search and nearby d
   for (const port of [3000, 3001, 3002]) {
     await preview.goto(`http://localhost:${port}`);
     if (port === 3001) await expect(preview.locator(".storefront")).toHaveAttribute("aria-busy", "false");
-    await preview.getByRole("button", { name: "Find gown near me", exact: true }).click();
+    await preview.getByRole("checkbox", { name: "Near me", exact: true }).check();
     await expect(preview.getByRole("status")).toContainText("Nearest samples within");
     await expect(preview.getByRole("checkbox", { name: "Ready to ship only", exact: true })).not.toBeChecked();
     for (const term of ["Moonlit", "organza", "Moonstone", "Crystalseed"]) {
@@ -206,8 +238,14 @@ test("studio gown descriptors and showroom assignments power search and nearby d
     await preview.getByRole("button", { name: "Search nearby", exact: true }).click();
     await expect(preview.getByRole("status")).toContainText("Beverly Hills, CA 90210");
     await expect(preview.getByRole("button", { name: `View ${name}`, exact: true })).toHaveCount(0);
-    await preview.getByRole("button", { name: "Clear nearby", exact: true }).first().click();
+    await expect(preview.getByRole("checkbox", { name: "Near me", exact: true })).toBeChecked();
+    await preview.getByRole("checkbox", { name: "Near me", exact: true }).uncheck();
     await expect(preview.getByRole("button", { name: `View ${name}`, exact: true })).toBeVisible();
+    await preview.getByRole("checkbox", { name: "Near me", exact: true }).check();
+    await expect(preview.getByRole("status")).toContainText("Beverly Hills, CA 90210");
+    await expect(preview.getByRole("button", { name: `View ${name}`, exact: true })).toHaveCount(0);
+    await preview.getByRole("button", { name: "Clear nearby", exact: true }).first().click();
+    await expect(preview.getByRole("checkbox", { name: "Near me", exact: true })).not.toBeChecked();
   }
   await preview.close();
   await page.getByRole("button", { name: `Edit ${name}`, exact: true }).click();
@@ -224,6 +262,7 @@ test("address searches show failures and ignore late responses after clearing on
     await page.getByRole("textbox", { name: "Address or ZIP code", exact: true }).fill("Unknown address");
     await page.getByRole("button", { name: "Search nearby", exact: true }).click();
     await expect(page.locator(".nearby-panel").getByRole("alert")).toContainText("No location found");
+    await expect(page.getByRole("checkbox", { name: "Near me", exact: true })).not.toBeChecked();
     await page.unroute("**/wp-json/bridal/v1/geocode");
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
@@ -239,7 +278,8 @@ test("address searches show failures and ignore late responses after clearing on
     await page.getByRole("textbox", { name: "Address or ZIP code", exact: true }).fill("84003");
     await page.getByRole("button", { name: "Search nearby", exact: true }).click();
     await received;
-    await page.getByRole("button", { name: "Clear nearby", exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: "Near me", exact: true })).toBeChecked();
+    await page.getByRole("checkbox", { name: "Near me", exact: true }).uncheck();
     release(); await done;
     await expect(page.locator(".nearby-status")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Search nearby", exact: true })).toBeEnabled();

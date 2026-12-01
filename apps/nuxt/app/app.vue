@@ -80,6 +80,11 @@ async function useAddress() {
     if (request === locationRequest) nearbyError.value = reason instanceof Error ? reason.message : "The address could not be found.";
   } finally { if (request === locationRequest) locating.value = false; }
 }
+function toggleNearby() {
+  if (origin.value || locating.value) clearNearby();
+  else if (address.value.trim()) void useAddress();
+  else locate();
+}
 function distanceFor(id: string) { return nearbyProducts.value?.find(product => product.id === id)?.distanceKm; }
 function showroomAddress(product: Product) {
   const showroom = product.showroom;
@@ -91,7 +96,7 @@ watch(selected, async value => {
   if (!value && detailDialog.value?.open) detailDialog.value.close();
 });
 function reset() { Object.assign(filters, defaultFilters); }
-function shopSilhouette(value: Product["silhouette"]) { reset(); filters.silhouette = value; }
+function shopSilhouette(value: Product["silhouette"]) { reset(); filters.silhouette = [value]; }
 function favorite(id: string) {
   favorites.value = favorites.value.includes(id) ? favorites.value.filter(item => item !== id) : [...favorites.value, id];
   try { localStorage.setItem("bridal-favorites-atelier", JSON.stringify(favorites.value)); }
@@ -159,7 +164,7 @@ async function submitEnquiry() {
         <div v-if="notice" class="notice" role="status">{{ notice }}<button aria-label="Dismiss notice" @click="notice = ''">&times;</button></div>
         <section class="nearby-panel" aria-labelledby="nearby-title">
           <div><span class="eyebrow">TRY IT ON, CLOSER TO HOME</span><h3 id="nearby-title">Find gown near me</h3><p>Discover in-stock samples at showrooms with a known location. Contact the showroom to confirm sample availability before visiting.</p></div>
-          <div class="nearby-controls"><button class="button primary" :disabled="locating" @click="locate">{{ locating ? 'Finding your location...' : 'Find gown near me' }}</button><label class="field-label">Search radius<select v-model.number="radiusKm" aria-label="Search radius"><option v-for="value in [25, 50, 100, 250, 500]" :key="value" :value="value">{{ value }} km</option></select></label><button class="text-button" @click="clearNearby">Clear nearby</button></div>
+          <div class="nearby-controls"><button class="button primary" :disabled="locating" @click="locate">{{ locating ? 'Finding your location...' : 'Use my location' }}</button><label class="field-label">Search radius<select v-model.number="radiusKm" aria-label="Search radius"><option v-for="value in [25, 50, 100, 250, 500]" :key="value" :value="value">{{ value }} km</option></select></label><button class="text-button" @click="clearNearby">Clear nearby</button></div>
           <form class="nearby-address-form" @submit.prevent="useAddress"><label class="field-label">Address or ZIP code<input v-model="address" type="text" required minlength="2" maxlength="500" placeholder="e.g. 84003 or a street address" @input="clearNearby"></label><button class="button secondary" :disabled="locating">{{ locating ? 'Finding location...' : 'Search nearby' }}</button></form>
           <p class="location-help">Address searches are sent to <span class="google-attribution" translate="no">Google Maps</span> only when you search. ZIP codes use an approximate area centre; your search is not saved.</p>
           <p v-if="nearbyError" class="error" role="alert">{{ nearbyError }}</p>
@@ -169,15 +174,16 @@ async function submitEnquiry() {
         <div class="catalog-layout">
           <aside :class="['filters', { 'filters-open': mobileFilters }]" aria-label="Filter gowns">
             <label class="search-field"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg><input v-model="filters.search" type="search" placeholder="Find your favorite..." aria-label="Search gowns"></label>
-            <label class="check-label quick-filter"><input v-model="filters.readyOnly" type="checkbox">Ready to ship only</label>
-            <fieldset><legend>Your silhouette</legend><label v-for="value in silhouettes" :key="value" class="check-label"><input v-model="filters.silhouette" type="radio" name="silhouette" :value="value">{{ value }}</label></fieldset>
+            <div><label class="check-label"><input type="checkbox" :checked="!!origin || locating" @change="toggleNearby">Near me</label>
+            <label class="check-label quick-filter"><input v-model="filters.readyOnly" type="checkbox">Ready to ship only</label></div>
+            <fieldset><legend>Your silhouette</legend><label v-for="value in silhouettes" :key="value" class="check-label"><input v-model="filters.silhouette" type="checkbox" :value="value">{{ value }}</label></fieldset>
             <fieldset><legend>Fabric &amp; feeling</legend><select v-model="filters.fabric" aria-label="Filter by fabric"><option value="">All fabrics</option><option v-for="value in fabricOptions" :key="value">{{ value }}</option></select></fieldset>
             <fieldset><legend>Your budget</legend><label class="range-label">Up to {{ money(filters.maxPrice) }}<input v-model.number="filters.maxPrice" aria-label="Maximum price" type="range" min="90000" max="300000" step="10000"></label></fieldset>
             <button class="text-button clear-filters" @click="reset">Clear all filters</button>
             <div class="stylist-note"><span class="eyebrow">A LITTLE ENCOURAGEMENT</span><p>Your perfect dress?<br>The one that feels like <em>you.</em></p><button class="text-button" @click="openInfo('Finding your fit')">Let&apos;s find your fit &rarr;</button></div>
           </aside>
           <div class="products-area">
-            <div v-if="filters.silhouette || filters.fabric || filters.favoritesOnly" class="active-filters"><button v-if="filters.silhouette" @click="filters.silhouette = ''">{{ filters.silhouette }} &times;</button><button v-if="filters.fabric" @click="filters.fabric = ''">{{ filters.fabric }} &times;</button><button v-if="filters.favoritesOnly" @click="filters.favoritesOnly = false">Saved gowns &times;</button></div>
+            <div v-if="filters.silhouette.length || filters.fabric || filters.favoritesOnly" class="active-filters"><button v-for="value in filters.silhouette" :key="value" :aria-label="`Remove ${value} filter`" @click="filters.silhouette = filters.silhouette.filter(item => item !== value)">{{ value }} &times;</button><button v-if="filters.fabric" @click="filters.fabric = ''">{{ filters.fabric }} &times;</button><button v-if="filters.favoritesOnly" @click="filters.favoritesOnly = false">Saved gowns &times;</button></div>
             <div class="product-grid">
               <article v-for="(product, index) in products" :key="product.id" class="product-card">
                 <div class="product-visual"><button class="product-image-button" :aria-label="`View ${product.name}`" @click="view(product)"><img :src="productImage(product, apiBase)" :alt="`${product.name}, an illustrated ${product.fabric.toLowerCase()} gown`" :loading="index > 3 ? 'lazy' : 'eager'" width="600" height="800"></button><span class="product-badge">{{ product.compareAt ? 'A lovely little saving' : product.featured ? 'The favorites edit' : product.readyToShip && product.stock > 0 ? 'Ready to ship' : product.sample ? 'Try-on sample' : 'The collection' }}</span><button :class="['favorite-button', { 'is-favorite': favorites.includes(product.id) }]" :aria-label="`${favorites.includes(product.id) ? 'Unsave' : 'Save'} ${product.name}`" :aria-pressed="favorites.includes(product.id)" @click="favorite(product.id)"><span class="heart-icon" aria-hidden="true">&#9825;</span></button><button class="quick-view" @click="view(product)">Meet {{ product.name }} <span aria-hidden="true">&rarr;</span></button></div>

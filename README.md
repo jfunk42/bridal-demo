@@ -30,7 +30,8 @@ This shared-password login is a demo convenience, not production authentication.
 Stop the combined development process with Ctrl+C.
 
 The storefronts support search across description, fabric, color and trim,
-nearby stocked-sample discovery, silhouette/fabric/budget filters, sorting,
+nearby stocked-sample discovery, multi-select silhouette checkboxes,
+fabric/budget filters, sorting,
 favorites, gown details, size/shade selection, a bag, and demo enquiries.
 The studio supports published/draft gowns, content/prices/stock, creation and
 deletion, shared collection settings, enquiry status, and a showroom dashboard
@@ -111,7 +112,13 @@ Only demo-namespace companies can be managed; unrelated business records are
 never edited. If location creation fails after company creation, reload the
 dashboard and finish the incomplete showroom; the company is retained.
 
-Customer **Find gown near me** uses browser location only on request, with an
+Customer **Near me** is a checkbox directly above **Ready to ship only** in the
+desktop and mobile filters. Checking it uses the entered address, if any, or
+requests browser location; unchecking clears nearby filtering and cancels pending
+location results. **Use my location** remains available in the location panel.
+Silhouette checkboxes match any selected shape, with separate removable filter
+chips; other filters still combine with those selections.
+Nearby discovery uses browser location only on request, with an
 **Address or ZIP code** search using Google Maps as an alternative.
 The matched address is shown rather than raw coordinates. Five-digit US ZIP
 codes (including ZIP+4) are country-scoped; other addresses have a US region bias
@@ -240,7 +247,9 @@ actual commerce/reservation service.
 
 **Verified deployment (2026-12-01):** Google-powered address/ZIP lookup is live
 across all three storefronts and the showroom editor, replacing manual coordinate
-entry. The Google key is stored only as a server-side catalog Worker secret;
+entry. All storefronts now support multiple silhouette checkboxes and a
+**Near me** checkbox directly above **Ready to ship only**, on desktop and mobile.
+The Google key is stored only as a server-side catalog Worker secret;
 all 32 generated browser assets were checked and contain no key. Live Google
 lookups for 84003 and 90210 and a read-only admin location preview passed.
 The Worker uses manual redirect handling, rejecting redirects without forwarding
@@ -249,13 +258,15 @@ the credential; `redirect: "error"` is unsupported at its compatibility date.
 Inventory-backed gown discovery, descriptors and the showroom dashboard remain
 deployed across all three storefronts. Six
 fictional demo showrooms are provisioned near 84003 and 90210, with simulated
-samples assigned and existing stock quantities unchanged. All 12 read-only live
+samples assigned and existing stock quantities unchanged. All 15 read-only live
 Playwright checks passed, covering desktop/mobile browsing, descriptor search,
 both nearby-discovery regions using real Google responses, hosted admin lookup,
 authentication boundaries and disabled public enquiries. The isolated local
-browser suite passed all nine scenarios, including address error/cancellation
-handling and admin editing/persistence without real-inventory writes.
-The 25 unit/integration tests, lint, typechecks and deployment builds also passed;
+browser suite passed all 12 scenarios, including multi-select silhouette filters,
+nearby checkbox placement/toggling, address error/cancellation handling and admin
+editing/persistence without real-inventory writes. The live mobile navigation
+check passed on a targeted rerun after one transient page-load timeout.
+The 26 unit/integration tests, lint, typechecks and deployment builds also passed;
 the redirect correction was additionally covered by focused geocoding/API tests.
 
 The GitHub repository includes Cloudflare Workers deployment configuration for
