@@ -1,4 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function failGeolocation(page: Page, code: number | null = 1) {
+  await page.evaluate(code => {
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: code === null ? undefined : {
+        getCurrentPosition(_success: unknown, failure: (reason: { code: number }) => void) { failure({ code }); }
+      }
+    });
+  }, code);
+}
 
 for (const [label, port] of [["retail", 3000], ["atelier", 3001], ["editorial", 3002]] as const) {
   test(`${label} filters, favorites, product details and demo enquiry work`, async ({ page }, testInfo) => {
@@ -6,6 +17,8 @@ for (const [label, port] of [["retail", 3000], ["atelier", 3001], ["editorial", 
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(`http://localhost:${port}`);
     if (port === 3001) await expect(page.locator(".storefront")).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator(".nearby-panel")).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Address or ZIP code", exact: true })).toHaveCount(0);
     const favicon = await page.locator('link[rel="icon"]').getAttribute("href");
     expect(favicon).toBeTruthy();
     const icon = await page.request.get(new URL(favicon!, page.url()).href);
@@ -52,7 +65,7 @@ for (const [label, port] of [["retail", 3000], ["atelier", 3001], ["editorial", 
       if (width === 390) await page.getByRole("button", { name: /Filters/ }).first().click();
       const near = page.getByRole("checkbox", { name: "Near me", exact: true });
       await expect(near).toBeVisible();
-      expect(await near.evaluate(input => input.parentElement?.nextElementSibling?.textContent?.trim())).toBe("Ready to ship only");
+      expect(await near.evaluate(input => input.closest(".nearby-row")?.nextElementSibling?.textContent?.trim())).toBe("Ready to ship only");
       const nearBox = await near.boundingBox();
       const readyBox = await page.getByRole("checkbox", { name: "Ready to ship only", exact: true }).boundingBox();
       expect(nearBox!.y + nearBox!.height).toBeLessThanOrEqual(readyBox!.y);
@@ -221,6 +234,7 @@ test("studio gown descriptors and showroom assignments power search and nearby d
     if (port === 3001) await expect(preview.locator(".storefront")).toHaveAttribute("aria-busy", "false");
     await preview.getByRole("checkbox", { name: "Near me", exact: true }).check();
     await expect(preview.getByRole("status")).toContainText("Nearest samples within");
+    await expect(preview.getByRole("textbox", { name: "Address or ZIP code", exact: true })).toHaveCount(0);
     await expect(preview.getByRole("checkbox", { name: "Ready to ship only", exact: true })).not.toBeChecked();
     for (const term of ["Moonlit", "organza", "Moonstone", "Crystalseed"]) {
       await preview.getByRole("searchbox", { name: "Search gowns", exact: true }).fill(term);
@@ -234,6 +248,10 @@ test("studio gown descriptors and showroom assignments power search and nearby d
     await expect(preview.getByRole("dialog")).toContainText("Moonstone");
     await preview.getByRole("button", { name: "Close dialog", exact: true }).first().click();
     await expect(preview.getByRole("spinbutton", { name: /latitude|longitude/i })).toHaveCount(0);
+    await preview.getByRole("checkbox", { name: "Near me", exact: true }).uncheck();
+    await failGeolocation(preview);
+    await preview.getByRole("checkbox", { name: "Near me", exact: true }).check();
+    await expect(preview.getByRole("alert").filter({ hasText: "Location permission denied" })).toBeVisible();
     await preview.getByRole("textbox", { name: "Address or ZIP code", exact: true }).fill("90210");
     await preview.getByRole("button", { name: "Search nearby", exact: true }).click();
     await expect(preview.getByRole("status")).toContainText("Beverly Hills, CA 90210");
@@ -242,6 +260,7 @@ test("studio gown descriptors and showroom assignments power search and nearby d
     await preview.getByRole("checkbox", { name: "Near me", exact: true }).uncheck();
     await expect(preview.getByRole("button", { name: `View ${name}`, exact: true })).toBeVisible();
     await preview.getByRole("checkbox", { name: "Near me", exact: true }).check();
+    await preview.getByRole("button", { name: "Search nearby", exact: true }).click();
     await expect(preview.getByRole("status")).toContainText("Beverly Hills, CA 90210");
     await expect(preview.getByRole("button", { name: `View ${name}`, exact: true })).toHaveCount(0);
     await preview.getByRole("button", { name: "Clear nearby", exact: true }).first().click();
@@ -254,15 +273,32 @@ test("studio gown descriptors and showroom assignments power search and nearby d
   await expect(page.getByRole("status")).toContainText("Gown removed");
 });
 
-test("address searches show failures and ignore late responses after clearing on every storefront", async ({ page }) => {
+test("inline address fallback handles failed location, lookup errors and cancellation on every storefront", async ({ page }) => {
   for (const port of [3000, 3001, 3002]) {
+    await page.setViewportSize({ width: 1280, height: 844 });
     await page.goto(`http://localhost:${port}`);
     if (port === 3001) await expect(page.locator(".storefront")).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator(".nearby-panel")).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Address or ZIP code", exact: true })).toHaveCount(0);
+    await failGeolocation(page, port === 3001 ? null : port === 3002 ? 2 : 1);
+    await page.getByRole("checkbox", { name: "Near me", exact: true }).check();
+    await expect(page.getByRole("textbox", { name: "Address or ZIP code", exact: true })).toBeVisible();
+    for (const width of [1280, 1000, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (width === 390) await page.getByRole("button", { name: /Filters/ }).first().click();
+      const near = await page.getByRole("checkbox", { name: "Near me", exact: true }).boundingBox();
+      const input = await page.getByRole("textbox", { name: "Address or ZIP code", exact: true }).boundingBox();
+      expect(input!.x).toBeGreaterThan(near!.x + near!.width);
+      expect(input!.y).toBeLessThanOrEqual(near!.y);
+      expect(input!.y + input!.height).toBeGreaterThanOrEqual(near!.y + near!.height);
+      expect(input!.width).toBeGreaterThan(20);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
     await page.route("**/wp-json/bridal/v1/geocode", route => route.fulfill({ status: 400, json: { error: "No location found. Enter a complete address or ZIP code." } }));
     await page.getByRole("textbox", { name: "Address or ZIP code", exact: true }).fill("Unknown address");
     await page.getByRole("button", { name: "Search nearby", exact: true }).click();
-    await expect(page.locator(".nearby-panel").getByRole("alert")).toContainText("No location found");
-    await expect(page.getByRole("checkbox", { name: "Near me", exact: true })).not.toBeChecked();
+    await expect(page.locator(".nearby-options").getByRole("alert")).toContainText("No location found");
+    await expect(page.getByRole("checkbox", { name: "Near me", exact: true })).toBeChecked();
     await page.unroute("**/wp-json/bridal/v1/geocode");
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
@@ -282,7 +318,7 @@ test("address searches show failures and ignore late responses after clearing on
     await page.getByRole("checkbox", { name: "Near me", exact: true }).uncheck();
     release(); await done;
     await expect(page.locator(".nearby-status")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Search nearby", exact: true })).toBeEnabled();
+    await expect(page.getByRole("textbox", { name: "Address or ZIP code", exact: true })).toHaveCount(0);
     await page.unroute("**/wp-json/bridal/v1/geocode");
   }
 });

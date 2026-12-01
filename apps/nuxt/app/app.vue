@@ -32,6 +32,8 @@ const detailDialog = ref<HTMLDialogElement | null>(null);
 const bagDialog = ref<HTMLDialogElement | null>(null);
 const infoDialog = ref<HTMLDialogElement | null>(null);
 const origin = ref<LocationMatch | null>(null);
+const nearbyEnabled = ref(false);
+const manualLocation = ref(false);
 const address = ref("");
 const radiusKm = ref(100);
 const nearbyError = ref("");
@@ -53,11 +55,11 @@ onMounted(() => {
   } catch { notice.value = "Favorites will last for this visit; browser storage is unavailable."; }
 });
 onBeforeUnmount(() => { locationRequest += 1; });
-function clearNearby() { locationRequest += 1; origin.value = null; locating.value = false; nearbyError.value = ""; }
+function clearNearby() { locationRequest += 1; origin.value = null; locating.value = false; nearbyError.value = ""; nearbyEnabled.value = false; manualLocation.value = false; }
 function locate() {
   const request = ++locationRequest;
-  nearbyError.value = ""; origin.value = null;
-  if (!navigator.geolocation) { nearbyError.value = "Geolocation is unavailable. Enter an address or ZIP code below instead."; return; }
+  nearbyError.value = ""; origin.value = null; manualLocation.value = false;
+  if (!navigator.geolocation) { manualLocation.value = true; nearbyError.value = "Geolocation is unavailable. Enter an address or ZIP code to search nearby."; return; }
   locating.value = true;
   navigator.geolocation.getCurrentPosition(position => {
     if (request !== locationRequest) return;
@@ -65,8 +67,8 @@ function locate() {
     locating.value = false; filters.readyOnly = false;
   }, reason => {
     if (request !== locationRequest) return;
-    locating.value = false;
-    nearbyError.value = reason.code === 1 ? "Location permission denied. Enter an address or ZIP code below instead." : "Your location could not be determined. Enter an address or ZIP code below instead.";
+    locating.value = false; manualLocation.value = true;
+    nearbyError.value = reason.code === 1 ? "Location permission denied. Enter an address or ZIP code to search nearby." : "Your location could not be determined. Enter an address or ZIP code to search nearby.";
   }, { timeout: 10000, maximumAge: 60000 });
 }
 async function useAddress() {
@@ -81,10 +83,10 @@ async function useAddress() {
   } finally { if (request === locationRequest) locating.value = false; }
 }
 function toggleNearby() {
-  if (origin.value || locating.value) clearNearby();
-  else if (address.value.trim()) void useAddress();
-  else locate();
+  if (nearbyEnabled.value) clearNearby();
+  else { nearbyEnabled.value = true; locate(); }
 }
+function changeAddress() { locationRequest += 1; origin.value = null; locating.value = false; nearbyError.value = ""; }
 function distanceFor(id: string) { return nearbyProducts.value?.find(product => product.id === id)?.distanceKm; }
 function showroomAddress(product: Product) {
   const showroom = product.showroom;
@@ -162,20 +164,20 @@ async function submitEnquiry() {
         <div class="breadcrumbs">Home <span>/</span> Wedding dresses <span>/</span> Quick ship</div>
         <div class="collection-heading"><div><span class="eyebrow">THE WEDDING DRESS EDIT</span><h2>{{ catalog.settings.collectionTitle }}</h2><p>Explore the collection. Fall for the details. Make it yours.</p></div><a class="collection-guide" href="#silhouettes">Not sure where to start? <span>Explore silhouettes &rarr;</span></a></div>
         <div v-if="notice" class="notice" role="status">{{ notice }}<button aria-label="Dismiss notice" @click="notice = ''">&times;</button></div>
-        <section class="nearby-panel" aria-labelledby="nearby-title">
-          <div><span class="eyebrow">TRY IT ON, CLOSER TO HOME</span><h3 id="nearby-title">Find gown near me</h3><p>Discover in-stock samples at showrooms with a known location. Contact the showroom to confirm sample availability before visiting.</p></div>
-          <div class="nearby-controls"><button class="button primary" :disabled="locating" @click="locate">{{ locating ? 'Finding your location...' : 'Use my location' }}</button><label class="field-label">Search radius<select v-model.number="radiusKm" aria-label="Search radius"><option v-for="value in [25, 50, 100, 250, 500]" :key="value" :value="value">{{ value }} km</option></select></label><button class="text-button" @click="clearNearby">Clear nearby</button></div>
-          <form class="nearby-address-form" @submit.prevent="useAddress"><label class="field-label">Address or ZIP code<input v-model="address" type="text" required minlength="2" maxlength="500" placeholder="e.g. 84003 or a street address" @input="clearNearby"></label><button class="button secondary" :disabled="locating">{{ locating ? 'Finding location...' : 'Search nearby' }}</button></form>
-          <p class="location-help">Address searches are sent to <span class="google-attribution" translate="no">Google Maps</span> only when you search. ZIP codes use an approximate area centre; your search is not saved.</p>
-          <p v-if="nearbyError" class="error" role="alert">{{ nearbyError }}</p>
-          <p v-if="origin" class="nearby-status" role="status">Nearest samples within {{ radiusKm }} km of {{ origin.formattedAddress }}. {{ products.length }} matching gowns. Nearest first; other collection filters still apply.</p>
-        </section>
         <div class="catalog-toolbar"><div><button class="filter-toggle" :aria-expanded="mobileFilters" @click="mobileFilters = !mobileFilters">Filters &nbsp; &equiv;</button><span class="results-count">{{ products.length }} gowns to fall for</span></div><span v-if="origin" class="results-count">Nearest first</span><label v-else class="sort-label">Sort by <select v-model="filters.sort" aria-label="Sort gowns"><option value="featured">Featured</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="name">Name</option></select></label></div>
         <div class="catalog-layout">
           <aside :class="['filters', { 'filters-open': mobileFilters }]" aria-label="Filter gowns">
             <label class="search-field"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg><input v-model="filters.search" type="search" placeholder="Find your favorite..." aria-label="Search gowns"></label>
-            <div><label class="check-label"><input type="checkbox" :checked="!!origin || locating" @change="toggleNearby">Near me</label>
-            <label class="check-label quick-filter"><input v-model="filters.readyOnly" type="checkbox">Ready to ship only</label></div>
+            <div class="availability-filters"><div class="nearby-row"><label class="check-label"><input type="checkbox" :checked="nearbyEnabled" @change="toggleNearby">Near me</label>
+              <form v-if="manualLocation" class="nearby-address-form" @submit.prevent="useAddress"><input v-model="address" type="text" aria-label="Address or ZIP code" required minlength="2" maxlength="500" placeholder="ZIP / address" @input="changeAddress"><button class="button secondary" aria-label="Search nearby" title="Search nearby" :disabled="locating">&rarr;</button></form>
+            </div><label class="check-label quick-filter"><input v-model="filters.readyOnly" type="checkbox">Ready to ship only</label>
+              <div v-if="nearbyEnabled" class="nearby-options">
+                <p v-if="locating" role="status">Finding location...</p>
+                <p v-if="nearbyError" class="error" role="alert">{{ nearbyError }}</p>
+                <p v-if="manualLocation" class="location-help">Address lookup by <span class="google-attribution" translate="no">Google Maps</span>. ZIP locations are approximate; searches are not saved.</p>
+                <template v-if="origin"><label class="field-label">Search radius<select v-model.number="radiusKm" aria-label="Search radius"><option v-for="value in [25, 50, 100, 250, 500]" :key="value" :value="value">{{ value }} km</option></select></label><p class="nearby-status" role="status">Nearest samples within {{ radiusKm }} km of {{ origin.formattedAddress }}. {{ products.length }} matching gowns. Nearest first; other filters still apply.</p></template>
+              </div>
+            </div>
             <fieldset><legend>Your silhouette</legend><label v-for="value in silhouettes" :key="value" class="check-label"><input v-model="filters.silhouette" type="checkbox" :value="value">{{ value }}</label></fieldset>
             <fieldset><legend>Fabric &amp; feeling</legend><select v-model="filters.fabric" aria-label="Filter by fabric"><option value="">All fabrics</option><option v-for="value in fabricOptions" :key="value">{{ value }}</option></select></fieldset>
             <fieldset><legend>Your budget</legend><label class="range-label">Up to {{ money(filters.maxPrice) }}<input v-model.number="filters.maxPrice" aria-label="Maximum price" type="range" min="90000" max="300000" step="10000"></label></fieldset>

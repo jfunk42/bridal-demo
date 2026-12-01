@@ -54,6 +54,8 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
   const [order, setOrder] = useState<Order | null>(null);
   const [mobileFilters, setMobileFilters] = useState(false);
   const [origin, setOrigin] = useState<LocationMatch | null>(null);
+  const [nearbyEnabled, setNearbyEnabled] = useState(false);
+  const [manualLocation, setManualLocation] = useState(false);
   const [address, setAddress] = useState("");
   const [radiusKm, setRadiusKm] = useState(100);
   const [nearbyError, setNearbyError] = useState("");
@@ -77,12 +79,12 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
   useEffect(() => () => { locationRequest.current += 1; }, []);
 
   const clearNearby = () => {
-    locationRequest.current += 1; setOrigin(null); setLocating(false); setNearbyError("");
+    locationRequest.current += 1; setOrigin(null); setLocating(false); setNearbyError(""); setNearbyEnabled(false); setManualLocation(false);
   };
   const locate = () => {
     const request = ++locationRequest.current;
-    setNearbyError(""); setOrigin(null);
-    if (!navigator.geolocation) { setNearbyError("Geolocation is unavailable. Enter an address or ZIP code below instead."); return; }
+    setNearbyError(""); setOrigin(null); setManualLocation(false);
+    if (!navigator.geolocation) { setManualLocation(true); setNearbyError("Geolocation is unavailable. Enter an address or ZIP code to search nearby."); return; }
     setLocating(true);
     navigator.geolocation.getCurrentPosition(position => {
       if (request !== locationRequest.current) return;
@@ -90,12 +92,12 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
       setOrigin({ latitude, longitude, formattedAddress: "your current location" }); setLocating(false); setFilters(previous => ({ ...previous, readyOnly: false }));
     }, reason => {
       if (request !== locationRequest.current) return;
-      setLocating(false);
-      setNearbyError(reason.code === 1 ? "Location permission denied. Enter an address or ZIP code below instead." : "Your location could not be determined. Enter an address or ZIP code below instead.");
+      setLocating(false); setManualLocation(true);
+      setNearbyError(reason.code === 1 ? "Location permission denied. Enter an address or ZIP code to search nearby." : "Your location could not be determined. Enter an address or ZIP code to search nearby.");
     }, { timeout: 10000, maximumAge: 60000 });
   };
-  const useAddress = async (event?: React.FormEvent) => {
-    event?.preventDefault();
+  const useAddress = async (event: React.FormEvent) => {
+    event.preventDefault();
     const request = ++locationRequest.current;
     setLocating(true); setNearbyError(""); setOrigin(null);
     try {
@@ -107,9 +109,11 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
     } finally { if (request === locationRequest.current) setLocating(false); }
   };
   const toggleNearby = () => {
-    if (origin || locating) clearNearby();
-    else if (address.trim()) void useAddress();
-    else locate();
+    if (nearbyEnabled) clearNearby();
+    else { setNearbyEnabled(true); locate(); }
+  };
+  const changeAddress = (value: string) => {
+    locationRequest.current += 1; setAddress(value); setOrigin(null); setLocating(false); setNearbyError("");
   };
 
   const filter = <K extends keyof Filters>(key: K, value: Filters[K]) => setFilters(previous => ({ ...previous, [key]: value }));
@@ -196,14 +200,6 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
         <div className="breadcrumbs">Home <span>/</span> Bridal <span>/</span> Quick ship</div>
         <div className="collection-heading"><div><span className="eyebrow">YOUR FOREVER STARTS HERE</span><h2>{catalog.settings.collectionTitle}</h2><p>Exceptional gowns. A shorter wait. Entirely you.</p></div><div className="collection-mark" aria-hidden="true">a love<br /><em>on time.</em></div></div>
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notice"><Icon name="close" size={16} /></button></div>}
-        <section className="nearby-panel" aria-labelledby="nearby-title">
-          <div><span className="eyebrow">TRY IT ON, CLOSER TO HOME</span><h3 id="nearby-title">Find gown near me</h3><p>Discover in-stock samples at showrooms with a known location. Contact the showroom to confirm sample availability before visiting.</p></div>
-          <div className="nearby-controls"><button className="button primary" onClick={locate} disabled={locating}>{locating ? "Finding your location..." : "Use my location"}</button><label className="field-label">Search radius<select aria-label="Search radius" value={radiusKm} onChange={event => setRadiusKm(Number(event.target.value))}>{[25, 50, 100, 250, 500].map(value => <option key={value} value={value}>{value} km</option>)}</select></label><button className="text-button" onClick={clearNearby}>Clear nearby</button></div>
-          <form className="nearby-address-form" onSubmit={useAddress}><label className="field-label">Address or ZIP code<input type="text" required minLength={2} maxLength={500} placeholder="e.g. 84003 or a street address" value={address} onChange={event => { setAddress(event.target.value); clearNearby(); }} /></label><button className="button secondary" disabled={locating}>{locating ? "Finding location..." : "Search nearby"}</button></form>
-          <p className="location-help">Address searches are sent to <span className="google-attribution" translate="no">Google Maps</span> only when you search. ZIP codes use an approximate area centre; your search is not saved.</p>
-          {nearbyError && <p className="error" role="alert">{nearbyError}</p>}
-          {origin && <p className="nearby-status" role="status">Nearest samples within {radiusKm} km of {origin.formattedAddress}. {products.length} matching gowns. Nearest first; other collection filters still apply.</p>}
-        </section>
         <div className="catalog-toolbar">
           <div><button className="filter-toggle" onClick={() => setMobileFilters(!mobileFilters)} aria-expanded={mobileFilters}><Icon name="tune" size={17} /> Filters</button><span className="results-count">{products.length} gowns to fall for</span></div>
           {origin ? <span className="results-count">Nearest first</span> : <label className="sort-label">Sort by <select aria-label="Sort gowns" value={filters.sort} onChange={event => filter("sort", event.target.value)}><option value="featured">Featured</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="name">Name</option></select></label>}
@@ -211,8 +207,16 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
         <div className="catalog-layout">
           <aside className={`filters ${mobileFilters ? "filters-open" : ""}`} aria-label="Filter gowns">
             <label className="search-field"><Icon name="search" size={17} /><input type="search" placeholder="Find your favorite..." aria-label="Search gowns" value={filters.search} onChange={event => filter("search", event.target.value)} /></label>
-            <div><label className="check-label"><input type="checkbox" checked={!!origin || locating} onChange={toggleNearby} /> Near me</label>
-            <label className="check-label quick-filter"><input type="checkbox" checked={filters.readyOnly} onChange={event => filter("readyOnly", event.target.checked)} /> Ready to ship only</label></div>
+            <div className="availability-filters"><div className="nearby-row"><label className="check-label"><input type="checkbox" checked={nearbyEnabled} onChange={toggleNearby} /> Near me</label>
+              {manualLocation && <form className="nearby-address-form" onSubmit={useAddress}><input type="text" aria-label="Address or ZIP code" required minLength={2} maxLength={500} placeholder="ZIP / address" value={address} onChange={event => changeAddress(event.target.value)} /><button className="button secondary" aria-label="Search nearby" title="Search nearby" disabled={locating}><Icon name="arrow" size={14} /></button></form>}
+            </div><label className="check-label quick-filter"><input type="checkbox" checked={filters.readyOnly} onChange={event => filter("readyOnly", event.target.checked)} /> Ready to ship only</label>
+              {nearbyEnabled && <div className="nearby-options">
+                {locating && <p role="status">Finding location...</p>}
+                {nearbyError && <p className="error" role="alert">{nearbyError}</p>}
+                {manualLocation && <p className="location-help">Address lookup by <span className="google-attribution" translate="no">Google Maps</span>. ZIP locations are approximate; searches are not saved.</p>}
+                {origin && <><label className="field-label">Search radius<select aria-label="Search radius" value={radiusKm} onChange={event => setRadiusKm(Number(event.target.value))}>{[25, 50, 100, 250, 500].map(value => <option key={value} value={value}>{value} km</option>)}</select></label><p className="nearby-status" role="status">Nearest samples within {radiusKm} km of {origin.formattedAddress}. {products.length} matching gowns. Nearest first; other filters still apply.</p></>}
+              </div>}
+            </div>
             <fieldset><legend>Silhouette</legend>{silhouettes.map(value => <label className="check-label" key={value}><input type="checkbox" checked={filters.silhouette.includes(value)} onChange={event => filter("silhouette", event.target.checked ? [...filters.silhouette, value] : filters.silhouette.filter(item => item !== value))} />{value}</label>)}</fieldset>
             <fieldset><legend>Fabric &amp; feeling</legend><select aria-label="Filter by fabric" value={filters.fabric} onChange={event => filter("fabric", event.target.value)}><option value="">All fabrics</option>{fabricOptions.map(value => <option key={value}>{value}</option>)}</select></fieldset>
             <fieldset><legend>Your budget</legend><label className="range-label">Up to {money(filters.maxPrice)}<input aria-label="Maximum price" type="range" min="90000" max="300000" step="10000" value={filters.maxPrice} onChange={event => filter("maxPrice", Number(event.target.value))} /></label></fieldset>

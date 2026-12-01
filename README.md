@@ -113,9 +113,13 @@ never edited. If location creation fails after company creation, reload the
 dashboard and finish the incomplete showroom; the company is retained.
 
 Customer **Near me** is a checkbox directly above **Ready to ship only** in the
-desktop and mobile filters. Checking it uses the entered address, if any, or
-requests browser location; unchecking clears nearby filtering and cancels pending
-location results. **Use my location** remains available in the location panel.
+desktop and mobile filters. Checking it requests browser location. If permission
+is denied, location is unavailable or the request fails, an **Address or ZIP code**
+field appears inline beside the checkbox; submit its arrow button or press Enter
+to search with Google. The checkbox stays selected while an address is needed or
+being edited. Unchecking clears nearby filtering, hides the field and cancels
+pending location results. No separate nearby panel is shown. Radius and matched
+location details appear below the availability checkboxes once a location is known.
 Silhouette checkboxes match any selected shape, with separate removable filter
 chips; other filters still combine with those selections.
 Nearby discovery uses browser location only on request, with an
@@ -249,6 +253,8 @@ actual commerce/reservation service.
 across all three storefronts and the showroom editor, replacing manual coordinate
 entry. All storefronts now support multiple silhouette checkboxes and a
 **Near me** checkbox directly above **Ready to ship only**, on desktop and mobile.
+The separate nearby panel is removed; denied or unavailable browser location
+reveals an address/ZIP field immediately beside **Near me**.
 The Google key is stored only as a server-side catalog Worker secret;
 all 32 generated browser assets were checked and contain no key. Live Google
 lookups for 84003 and 90210 and a read-only admin location preview passed.
@@ -262,10 +268,14 @@ samples assigned and existing stock quantities unchanged. All 15 read-only live
 Playwright checks passed, covering desktop/mobile browsing, descriptor search,
 both nearby-discovery regions using real Google responses, hosted admin lookup,
 authentication boundaries and disabled public enquiries. The isolated local
-browser suite passed all 12 scenarios, including multi-select silhouette filters,
+browser suite previously passed all 12 scenarios, including multi-select silhouette filters,
 nearby checkbox placement/toggling, address error/cancellation handling and admin
-editing/persistence without real-inventory writes. The live mobile navigation
-check passed on a targeted rerun after one transient page-load timeout.
+editing/persistence without real-inventory writes. Five focused local browser
+scenarios also verify the panel's removal, permission-denied/unavailable/failed
+geolocation, the inline fallback across desktop/tablet/mobile, and stale-response
+cancellation without real-inventory writes.
+One live Remix check initially received the prior panel during deployment
+propagation; its targeted rerun passed against the updated storefront.
 The 26 unit/integration tests, lint, typechecks and deployment builds also passed;
 the redirect correction was additionally covered by focused geocoding/API tests.
 

@@ -454,18 +454,16 @@ dialog::backdrop { background: #222c2469; backdrop-filter: blur(3px); }
 .editor-footer { padding-top: 22px; border-top: 1px solid #e2e7d9; display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 15px; }
 .editor-footer .button { padding: 10px 18px; min-height: 38px; }
 .delete-button { color: #b58170; font-size: 10px; margin-right: auto; padding: 8px 0; }
-.nearby-panel { padding: 24px; margin-bottom: 24px; background: var(--soft); border: 1px solid var(--line); }
-.nearby-panel h3 { margin: 8px 0 12px; font-size: 28px; }
-.nearby-panel p { max-width: 720px; font-size: 12px; line-height: 1.8; margin-bottom: 16px; }
-.nearby-controls { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; margin-bottom: 16px; }
-.nearby-controls .field-label { flex-direction: row; align-items: center; margin: 0; }
-.nearby-controls .field-label select { width: auto; }
-.nearby-address-form { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; padding-top: 15px; }
-.nearby-address-form .field-label { flex: 1 1 220px; margin: 0; min-width: 0; }
+.availability-filters { min-width: 0; }
+.nearby-row { display: flex; align-items: center; gap: 8px; margin: 12px 0; min-width: 0; }
+.nearby-row .check-label { margin: 0; gap: 6px; flex-shrink: 0; white-space: nowrap; }
+.nearby-address-form { display: flex; flex: 1; gap: 4px; min-width: 0; }
+.nearby-address-form input { flex: 1; width: 0; min-width: 0; min-height: 30px; padding: 5px; font-size: 11px; border: 1px solid var(--line); background: white; }
+.nearby-address-form .button { flex: 0 0 24px; min-height: 30px; padding: 0; }
+.nearby-options p { font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
+.nearby-options .error { padding: 8px; }
+.nearby-options .nearby-status { font-weight: 500; }
 .google-attribution { font-family: Arial, sans-serif; font-size: 12px; font-style: normal; font-weight: 400; color: #1f1f1f; white-space: nowrap; }
-.nearby-panel .location-help { margin-top: 12px; }
-.nearby-panel .nearby-status { margin: 18px 0 0; font-weight: 500; }
-.nearby-panel .error { margin: 16px 0 0; }
 .showroom-summary { display: flex; flex-direction: column; gap: 5px; font-size: 11px; line-height: 1.7; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line, #e2e7d9); overflow-wrap: anywhere; }
 .showroom-summary strong { font-weight: 600; }
 .showroom-summary small { font-size: 10px; }
@@ -481,11 +479,6 @@ dialog::backdrop { background: #222c2469; backdrop-filter: blur(3px); }
 .editor-dialog fieldset:disabled { opacity: .7; }
 @media (max-width: 600px) {
   .studio-panel > .panel-heading { flex-wrap: wrap; }
-  .nearby-panel { padding: 18px; }
-  .nearby-controls { gap: 12px; }
-  .nearby-controls > .button { width: 100%; }
-  .nearby-address-form > .button { width: 100%; }
-  .nearby-controls .field-label { flex: 1; }
   .discovery-stats { grid-template-columns: 1fr 1fr; gap: 18px; padding: 8px 20px 22px; }
 }
 
@@ -525,6 +518,7 @@ dialog::backdrop { background: #222c2469; backdrop-filter: blur(3px); }
   .catalog-layout, .theme-editorial .catalog-layout { display: block; position: relative; }
   .filter-toggle { display: inline-flex; }.filters { display: none; }.filters.filters-open { display: grid; grid-template-columns: 1fr 1fr; gap: 15px 25px; background: #f5f5ed; padding: 22px; border: 1px solid #e5e7db; margin-bottom: 25px; }
   .filters .stylist-note { display: none; }.filters .quick-filter { border: 0; margin: 0; padding: 0; }.filters .search-field { margin: 0; }.filters fieldset { margin: 0; padding-bottom: 15px; }
+  .filters .availability-filters { grid-column: 1 / -1; }
   .product-grid { gap: 30px 18px; }.product-meta { flex-direction: column; gap: 0; }
   .product-meta p { margin-bottom: 7px; }.product-price { text-align: left; padding-top: 0; margin-bottom: 10px; font-size: 10px; }
   .product-price del { display: inline; margin-left: 7px; }.product-bottom > span:nth-child(4) { display: none; }
