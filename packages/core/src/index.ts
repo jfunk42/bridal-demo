@@ -49,6 +49,12 @@ export interface Showroom {
   timeZoneId: string;
 }
 
+export interface LocationMatch {
+  latitude: number;
+  longitude: number;
+  formattedAddress: string;
+}
+
 export function findNearbyGowns(products: Product[], origin: { latitude: number; longitude: number }, radiusKm: number) {
   if (!Number.isFinite(origin.latitude) || Math.abs(origin.latitude) > 90 ||
       !Number.isFinite(origin.longitude) || Math.abs(origin.longitude) > 180 ||

@@ -14,11 +14,36 @@ function environment(t: TestContext) {
   const { DB, close } = testDatabase();
   t.after(close);
   return {
-    DB, RATE_LIMIT, LOGIN_RATE_LIMIT: RATE_LIMIT, INVENTORY_API_TOKEN: "test-only",
+    DB, RATE_LIMIT, LOGIN_RATE_LIMIT: RATE_LIMIT, GEOCODE_RATE_LIMIT: RATE_LIMIT, INVENTORY_API_TOKEN: "test-only",
     ADMIN_PASSWORD_HASH: createHash("sha256").update(password).digest("hex")
   };
 }
 const origin = { Origin: "https://demo.jfunk42.com" };
+
+test("hosted Google lookup is public, same-origin, validated, no-store and separately rate-limited", async t => {
+  const env = environment(t);
+  const inputs: string[] = [];
+  const api = createPublicApi(() => { throw new Error("Geocoding must not read or write inventory."); }, () => async address => {
+    inputs.push(address);
+    return { latitude: 34.0901, longitude: -118.4065, formattedAddress: "Beverly Hills, CA 90210, USA" };
+  });
+  const request = (body: unknown, headers = origin) => new Request("https://example.test/bridal/api/wp-json/bridal/v1/geocode", {
+    method: "POST", headers, body: JSON.stringify(body)
+  });
+  assert.equal((await api.fetch(request({ address: "90210" }, { Origin: "" }), env)).status, 403);
+  assert.equal((await api.fetch(request({ address: "" }), env)).status, 400);
+  const limited = await api.fetch(request({ address: "90210" }), { ...env, GEOCODE_RATE_LIMIT: { limit: async () => ({ success: false }) } });
+  assert.equal(limited.status, 429);
+  assert.equal(inputs.length, 0);
+  const found = await api.fetch(request({ address: " 90210 " }), env);
+  assert.equal(found.status, 200);
+  assert.equal(found.headers.get("cache-control"), "no-store");
+  assert.equal((await found.json()).formattedAddress, "Beverly Hills, CA 90210, USA");
+  assert.deepEqual(inputs, ["90210"]);
+  const missingKey = await createPublicApi().fetch(request({ address: "90210" }), env);
+  assert.equal(missingKey.status, 503);
+  assert.match((await missingKey.json()).error, /not configured/);
+});
 
 test("public catalog reads inventory and requires authentication for mutations", async t => {
   const env = environment(t);

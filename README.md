@@ -34,7 +34,7 @@ nearby stocked-sample discovery, silhouette/fabric/budget filters, sorting,
 favorites, gown details, size/shade selection, a bag, and demo enquiries.
 The studio supports published/draft gowns, content/prices/stock, creation and
 deletion, shared collection settings, enquiry status, and a showroom dashboard
-for addresses, coordinates, sample flags and gown assignments.
+for addresses, Google location lookup, sample flags and gown assignments.
 
 ## Inventory and persistence
 
@@ -97,22 +97,66 @@ The hosted and local catalogs remain separate for editorial content; use the
 appropriate saved catalog as the migration source.
 
 In the studio's Showrooms section, create a stable `bridal-demo:showroom-slug`
-retailer identifier and enter its physical address and optional WGS84 latitude/
-longitude. Coordinates must both be present or both blank. Each showroom company
+retailer identifier and enter its physical address. Use **Find location with Google**
+to preview the matched address; a ZIP code alone can locate an approximate area,
+but a complete physical address is still required to save a showroom.
+New or changed addresses are resolved automatically when saved. There are no
+coordinate-entry fields. Editing a street, city, state, postal code or country
+invalidates the previous location so it cannot silently follow a changed address.
+Existing saved locations remain usable without being re-geocoded on every edit.
+Each showroom company
 has one location. Then assign gowns to that showroom and explicitly mark genuine
 **Try-on samples**. Changes are saved in inventory, not a second location database.
 Only demo-namespace companies can be managed; unrelated business records are
 never edited. If location creation fails after company creation, reload the
 dashboard and finish the incomplete showroom; the company is retained.
 
-Customer **Find gown near me** uses browser location only on request, with manual
-latitude/longitude as an alternative. It calculates straight-line distances in
+Customer **Find gown near me** uses browser location only on request, with an
+**Address or ZIP code** search using Google Maps as an alternative.
+The matched address is shown rather than raw coordinates. Five-digit US ZIP
+codes (including ZIP+4) are country-scoped; other addresses have a US region bias
+without excluding international addresses. ZIP searches use approximate area
+centres, not street-level positions. Searches happen only on submit, never as
+you type; customer queries/results are not persisted by this application.
+It calculates straight-line distances in
 kilometres, orders nearby positive-stock samples nearest first, and excludes
-unlocated, unassigned, non-sample and zero-stock gowns. No postal-address geocoder,
-travel-time service or location persistence is used. Sample stock is a candidate
+unlocated, unassigned, non-sample and zero-stock gowns. No travel-time service is
+used. Sample stock is a candidate
 for enquiry, not a guarantee of physical presence or appointment availability.
 Inventory remains gown-level, with one showroom per gown record, not per-size or
 multi-showroom stock allocation.
+
+### Google address lookup configuration
+
+Enable the **Geocoding API** and billing in your Google Cloud project. Store
+`GOOGLE_MAPS_API_KEY=...` in the owner-readable external file
+`~/.config/google/maps.env`, or choose an absolute file with
+`GOOGLE_MAPS_ENV_FILE`. An existing environment variable takes precedence.
+Restart the local API after changing the key. Restrict the key to the Geocoding
+API and configure Google-side quotas/budget alerts. Use a server-compatible key
+restriction, not an HTTP-referrer/browser restriction.
+
+The public `POST /wp-json/bridal/v1/geocode` accepts only `{ "address": "..." }`
+(2-500 trimmed characters). Local and hosted APIs call Google server-side with a
+10-second timeout, never expose the key, return only the matched address and
+coordinates, and set `Cache-Control: no-store`. Hosted requests require the
+existing same-origin checks and are separately limited to 10 searches/IP/minute;
+the local API has the same search limit. Missing configuration, denied requests,
+quota limits, ambiguous/partial matches and no results produce explicit errors,
+never guessed coordinates or a different provider. Browser location remains
+available when Google is unavailable. No API key is needed for tests, which mock
+the Google/network boundary and never incur lookup charges.
+
+The studio saves the administrator's entered address, not Google's formatted
+address. Google-resolved showroom coordinates are stored in the existing inventory
+location fields. Under Google's standard Geocoding terms these coordinates may
+only be cached for up to 30 days: refresh them with **Find location with Google**
+and save, or delete them through the inventory API within that period. This demo
+does not schedule automatic refresh/purge; a long-lived deployment needs that
+retention automation or appropriate licensing. The six fictional fixture
+locations are independent approximate reference coordinates, not Google results.
+Review [Google's Geocoding policies](https://developers.google.com/maps/documentation/geocoding/policies)
+and provide appropriate public terms/privacy disclosures before production use.
 
 The optional demo fixtures provide three **fictional** showrooms near 84003 (American Fork,
 Highland and Pleasant Grove) and three near 90210 (Beverly Hills, West Hollywood
@@ -194,14 +238,25 @@ actual commerce/reservation service.
 
 ## Public previews
 
-**Verified deployment (2026-12-01):** Inventory-backed gown discovery, descriptors
-and the showroom dashboard are deployed across all three storefronts. Six
+**Verified deployment (2026-12-01):** Google-powered address/ZIP lookup is live
+across all three storefronts and the showroom editor, replacing manual coordinate
+entry. The Google key is stored only as a server-side catalog Worker secret;
+all 32 generated browser assets were checked and contain no key. Live Google
+lookups for 84003 and 90210 and a read-only admin location preview passed.
+The Worker uses manual redirect handling, rejecting redirects without forwarding
+the credential; `redirect: "error"` is unsupported at its compatibility date.
+
+Inventory-backed gown discovery, descriptors and the showroom dashboard remain
+deployed across all three storefronts. Six
 fictional demo showrooms are provisioned near 84003 and 90210, with simulated
 samples assigned and existing stock quantities unchanged. All 12 read-only live
 Playwright checks passed, covering desktop/mobile browsing, descriptor search,
-both nearby-discovery regions, hosted admin fields, authentication boundaries
-and disabled public enquiries. The isolated local browser suite also passed
-all eight tests, including editing and persistence without real-inventory writes.
+both nearby-discovery regions using real Google responses, hosted admin lookup,
+authentication boundaries and disabled public enquiries. The isolated local
+browser suite passed all nine scenarios, including address error/cancellation
+handling and admin editing/persistence without real-inventory writes.
+The 25 unit/integration tests, lint, typechecks and deployment builds also passed;
+the redirect correction was additionally covered by focused geocoding/API tests.
 
 The GitHub repository includes Cloudflare Workers deployment configuration for
 genuine Remix SSR, Nuxt/Nitro SSR, and Next Pages Router SSR:
@@ -257,8 +312,13 @@ four application/API Workers, then
 the `/bridal/*` router. It reads Cloudflare credentials from
 `~/.config/cloudflare/api.env` (`CLOUDFLARE_ACCOUNT_ID`,
 `CLOUDFLARE_API_TOKEN`), and the inventory credential from the same external file
-used by the local API (`INVENTORY_ENV_FILE` is respected). The inventory token is
-uploaded only as a secret on the server-side catalog Worker, never as a public
+used by the local API (`INVENTORY_ENV_FILE` is respected). If provided, the Google
+key is read from the same external Google configuration as the local API
+(`GOOGLE_MAPS_ENV_FILE` is respected) and uploaded as `GOOGLE_MAPS_API_KEY` on
+the catalog Worker. With no local Google key, deployment warns and preserves an
+existing hosted secret; address lookup explicitly fails if neither is configured.
+The inventory token and Google key are
+uploaded only as secrets on the server-side catalog Worker, never as public
 build variable. The existing inventory Worker and its domain mapping are not
 modified. Deployment requires permissions to publish Workers, set Worker
 secrets, manage D1 databases, and manage routes on the existing zone.

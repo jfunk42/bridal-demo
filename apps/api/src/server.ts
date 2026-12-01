@@ -6,13 +6,15 @@ import { API_PATH, seedProducts } from "@bridal-demo/core";
 import { Store, InputError } from "./store.ts";
 import { dressArt } from "./art.ts";
 import { configuredInventory, InventoryError, type InventoryGateway } from "./inventory.ts";
+import { configuredGeocoder, GeocodingError, googleGeocoder, locationQuerySchema, type LocationLookup } from "./geocoding.ts";
 import { loginSchema, orderSchema, orderStatusSchema, productSchema, productUpdateSchema, settingsSchema, showroomSchema } from "./schemas.ts";
 const hash = (value: string) => createHash("sha256").update(value).digest();
 
-export function createApp(store: Store, inventory: InventoryGateway, password = "local-demo") {
+export function createApp(store: Store, inventory: InventoryGateway, password = "local-demo", lookup: LocationLookup = googleGeocoder(undefined)) {
   const sessions = new Map<string, number>();
   const allowedOrigins = new Set([3000, 3001, 3002].flatMap(port => [`http://localhost:${port}`, `http://127.0.0.1:${port}`]));
   const attempts = new Map<string, { count: number; until: number }>();
+  const locationAttempts = new Map<string, { count: number; until: number }>();
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -62,6 +64,16 @@ export function createApp(store: Store, inventory: InventoryGateway, password = 
       if (!path.startsWith(`${API_PATH}/`)) return json(res, 404, { error: "Route not found." });
       const route = path.slice(API_PATH.length);
       const method = req.method;
+      if (route === "/geocode" && method === "POST") {
+        const result = locationQuerySchema.safeParse(await read(req));
+        if (!result.success) throw new InputError("Enter an address or ZIP code (2-500 characters).");
+        for (const [key, value] of locationAttempts) if (value.until <= Date.now()) locationAttempts.delete(key);
+        const address = req.socket.remoteAddress ?? "local";
+        const attempt = locationAttempts.get(address) ?? { count: 0, until: Date.now() + 60000 };
+        if (attempt.count >= 10) return json(res, 429, { error: "Too many location searches. Try again in a minute." });
+        attempt.count += 1; locationAttempts.set(address, attempt);
+        return json(res, 200, await lookup(result.data.address));
+      }
       if (route === "/session" && method === "GET") return json(res, 200, { authenticated: loggedIn(req) });
       if (route === "/session" && method === "POST") {
         const address = req.socket.remoteAddress ?? "local";
@@ -140,6 +152,7 @@ export function createApp(store: Store, inventory: InventoryGateway, password = 
     } catch (error) {
       if (error instanceof InputError) return json(res, error.status, { error: error.message });
       if (error instanceof InventoryError) return json(res, error.status, { error: error.message });
+      if (error instanceof GeocodingError) return json(res, error.status, { error: error.message });
       console.error("API request failed:", error);
       return json(res, 500, { error: "The local catalog service could not complete this request." });
     }
@@ -149,7 +162,7 @@ export function createApp(store: Store, inventory: InventoryGateway, password = 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const file = process.env.API_DATA_FILE || resolve(import.meta.dirname, "../../../.data/bridal.sqlite");
   const store = new Store(file);
-  const server = createApp(store, configuredInventory(), process.env.DEMO_ADMIN_PASSWORD || "local-demo");
+  const server = createApp(store, configuredInventory(), process.env.DEMO_ADMIN_PASSWORD || "local-demo", configuredGeocoder());
   const port = Number(process.env.API_PORT || 4100);
   server.listen(port, "127.0.0.1", () => console.log(`Catalog API: http://localhost:${port}`));
   const shutdown = () => server.close(() => { store.db.close(); process.exit(0); });

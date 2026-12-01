@@ -5,6 +5,46 @@ import { API_PATH } from "@bridal-demo/core";
 import { createApp } from "./server.ts";
 import { InputError, Store } from "./store.ts";
 import { TestInventory } from "./test-inventory.ts";
+import { GeocodingError } from "./geocoding.ts";
+
+test("public local address lookup validates input, limits usage and surfaces Google errors", async t => {
+  const store = new Store(":memory:");
+  const inputs: string[] = [];
+  const server = createApp(store, new TestInventory(store.products()), "local-demo", async address => {
+    inputs.push(address);
+    if (address === "missing") throw new InputError("No location found.");
+    if (address === "unavailable") throw new GeocodingError("Google is unavailable.");
+    return { latitude: 40.3769, longitude: -111.7958, formattedAddress: "American Fork, UT 84003, USA" };
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    store.db.close();
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}${API_PATH}/geocode`;
+  const search = (body: unknown, origin = "http://localhost:3000") => fetch(base, {
+    method: "POST", headers: { Origin: origin }, body: JSON.stringify(body)
+  });
+  assert.equal((await search({ address: "84003" }, "https://untrusted.test")).status, 403);
+  for (const body of [{ address: "" }, { address: "a".repeat(501) }, { address: 84003 }, { address: "84003", key: "not-allowed" }]) {
+    assert.equal((await search(body)).status, 400);
+  }
+  assert.equal(inputs.length, 0);
+  const found = await search({ address: " 84003 " });
+  assert.equal(found.status, 200);
+  assert.equal(found.headers.get("cache-control"), "no-store");
+  assert.equal((await found.json()).formattedAddress, "American Fork, UT 84003, USA");
+  assert.equal(inputs[0], "84003");
+  assert.equal((await search({ address: "missing" })).status, 400);
+  assert.equal((await search({ address: "unavailable" })).status, 503);
+  for (let i = 0; i < 7; i++) assert.equal((await search({ address: "84003" })).status, 200);
+  assert.equal((await search({ address: "84003" })).status, 429);
+  assert.equal(inputs.length, 10);
+});
 
 test("enquiries validate availability and variants without reserving inventory", async () => {
   const store = new Store(":memory:");

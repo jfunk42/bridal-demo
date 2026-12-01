@@ -138,6 +138,15 @@ test("studio creates drafts, publishes, shares settings, and deletes catalog con
 });
 
 test("studio gown descriptors and showroom assignments power search and nearby discovery in every storefront", async ({ page, context }) => {
+  const lookups: string[] = [];
+  await context.route("**/wp-json/bridal/v1/geocode", async route => {
+    const { address } = route.request().postDataJSON() as { address: string };
+    lookups.push(address);
+    await route.fulfill({ json: address === "90210"
+      ? { latitude: 34.0901, longitude: -118.4065, formattedAddress: "Beverly Hills, CA 90210, USA" }
+      : { latitude: 51.5, longitude: 0, formattedAddress: "1 Test Lane, Test City, GB" }
+    });
+  });
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ latitude: 51.5, longitude: 0 });
   await page.goto("http://localhost:3002/admin");
@@ -152,10 +161,14 @@ test("studio gown descriptors and showroom assignments power search and nearby d
   await page.getByLabel("Address line 1", { exact: true }).fill("1 Test Lane");
   await page.getByLabel("City", { exact: true }).fill("Test City");
   await page.getByLabel("Country", { exact: true }).fill("GB");
-  await page.getByLabel("Showroom latitude", { exact: true }).fill("51.5");
-  await page.getByLabel("Showroom longitude", { exact: true }).fill("0");
+  await expect(page.getByRole("spinbutton", { name: /latitude|longitude/i })).toHaveCount(0);
+  await page.getByRole("button", { name: "Find location with Google", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Location found: 1 Test Lane, Test City, GB");
+  await page.getByLabel("City", { exact: true }).fill("Updated City");
+  await expect(page.getByText("Location found:", { exact: false })).toHaveCount(0);
   await page.getByRole("button", { name: "Save showroom", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Showroom saved");
+  expect(lookups).toEqual(["1 Test Lane, Test City, GB", "1 Test Lane, Updated City, GB"]);
   await page.getByRole("button", { name: "Gowns & inventory", exact: true }).click();
   await page.getByRole("button", { name: "+ Add a gown", exact: true }).click();
   const name = `Nearby study ${suffix}`;
@@ -188,10 +201,10 @@ test("studio gown descriptors and showroom assignments power search and nearby d
     await expect(preview.getByRole("dialog")).toContainText("Crystalseed embroidery");
     await expect(preview.getByRole("dialog")).toContainText("Moonstone");
     await preview.getByRole("button", { name: "Close dialog", exact: true }).first().click();
-    await preview.getByText("Enter coordinates instead", { exact: true }).click();
-    await preview.getByLabel("Latitude", { exact: true }).fill("0");
-    await preview.getByLabel("Longitude", { exact: true }).fill("0");
+    await expect(preview.getByRole("spinbutton", { name: /latitude|longitude/i })).toHaveCount(0);
+    await preview.getByRole("textbox", { name: "Address or ZIP code", exact: true }).fill("90210");
     await preview.getByRole("button", { name: "Search nearby", exact: true }).click();
+    await expect(preview.getByRole("status")).toContainText("Beverly Hills, CA 90210");
     await expect(preview.getByRole("button", { name: `View ${name}`, exact: true })).toHaveCount(0);
     await preview.getByRole("button", { name: "Clear nearby", exact: true }).first().click();
     await expect(preview.getByRole("button", { name: `View ${name}`, exact: true })).toBeVisible();
@@ -201,4 +214,35 @@ test("studio gown descriptors and showroom assignments power search and nearby d
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Delete gown", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Gown removed");
+});
+
+test("address searches show failures and ignore late responses after clearing on every storefront", async ({ page }) => {
+  for (const port of [3000, 3001, 3002]) {
+    await page.goto(`http://localhost:${port}`);
+    if (port === 3001) await expect(page.locator(".storefront")).toHaveAttribute("aria-busy", "false");
+    await page.route("**/wp-json/bridal/v1/geocode", route => route.fulfill({ status: 400, json: { error: "No location found. Enter a complete address or ZIP code." } }));
+    await page.getByRole("textbox", { name: "Address or ZIP code", exact: true }).fill("Unknown address");
+    await page.getByRole("button", { name: "Search nearby", exact: true }).click();
+    await expect(page.locator(".nearby-panel").getByRole("alert")).toContainText("No location found");
+    await page.unroute("**/wp-json/bridal/v1/geocode");
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    let started!: () => void;
+    const received = new Promise<void>(resolve => { started = resolve; });
+    let completed!: () => void;
+    const done = new Promise<void>(resolve => { completed = resolve; });
+    await page.route("**/wp-json/bridal/v1/geocode", async route => {
+      started(); await pending;
+      await route.fulfill({ json: { latitude: 40.3769, longitude: -111.7958, formattedAddress: "American Fork, UT 84003, USA" } });
+      completed();
+    });
+    await page.getByRole("textbox", { name: "Address or ZIP code", exact: true }).fill("84003");
+    await page.getByRole("button", { name: "Search nearby", exact: true }).click();
+    await received;
+    await page.getByRole("button", { name: "Clear nearby", exact: true }).click();
+    release(); await done;
+    await expect(page.locator(".nearby-status")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Search nearby", exact: true })).toBeEnabled();
+    await page.unroute("**/wp-json/bridal/v1/geocode");
+  }
 });

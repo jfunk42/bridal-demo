@@ -2,9 +2,14 @@ import { loadEnvFile } from "node:process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { isAbsolute } from "node:path";
 
 loadEnvFile(join(homedir(), ".config/cloudflare/api.env"));
 loadEnvFile(process.env.INVENTORY_ENV_FILE || join(homedir(), ".config/cloudflare/inventory-api.env"));
+const googleFile = process.env.GOOGLE_MAPS_ENV_FILE || join(homedir(), ".config/google/maps.env");
+if (!isAbsolute(googleFile)) throw new Error("GOOGLE_MAPS_ENV_FILE must be an absolute path.");
+if (existsSync(googleFile)) loadEnvFile(googleFile);
 for (const name of ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "INVENTORY_API_TOKEN"]) {
   if (!process.env[name]) throw new Error(`${name} must be provided externally.`);
 }
@@ -19,6 +24,7 @@ const env = {
   CI: "true"
 };
 delete env.INVENTORY_API_TOKEN;
+delete env.GOOGLE_MAPS_API_KEY;
 function run(args, input) {
   const result = spawnSync("npm", args, { env, stdio: input ? ["pipe", "inherit", "inherit"] : "inherit", input });
   if (result.error) throw result.error;
@@ -31,6 +37,11 @@ function wrangler(args, config, input) {
 run(["run", "admin:provision"]);
 wrangler(["deploy"], "deployment/api.wrangler.jsonc");
 wrangler(["secret", "put", "INVENTORY_API_TOKEN"], "deployment/api.wrangler.jsonc", process.env.INVENTORY_API_TOKEN);
+if (process.env.GOOGLE_MAPS_API_KEY) {
+  wrangler(["secret", "put", "GOOGLE_MAPS_API_KEY"], "deployment/api.wrangler.jsonc", process.env.GOOGLE_MAPS_API_KEY);
+} else {
+  console.warn("No local GOOGLE_MAPS_API_KEY supplied; any existing hosted Google secret is unchanged. Address lookup requires that secret.");
+}
 run(["run", "build", "-w", "@bridal-demo/remix"]);
 wrangler(["deploy"], "deployment/remix.wrangler.jsonc");
 run(["run", "build", "-w", "@bridal-demo/nuxt"]);

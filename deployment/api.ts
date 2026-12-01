@@ -5,6 +5,7 @@ import { InventoryError, RemoteInventory, type InventoryGateway } from "../apps/
 import { InputError, loginSchema, orderStatusSchema, productSchema, productUpdateSchema, settingsSchema, showroomSchema } from "../apps/api/src/schemas.ts";
 import { HostedStore, type Database } from "./hosted-store.ts";
 import { HostedAuth } from "./hosted-auth.ts";
+import { GeocodingError, googleGeocoder, locationQuerySchema, type LocationLookup } from "../apps/api/src/geocoding.ts";
 
 export interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -16,6 +17,8 @@ interface Env {
   DB: Database;
   RATE_LIMIT: RateLimiter;
   LOGIN_RATE_LIMIT: RateLimiter;
+  GEOCODE_RATE_LIMIT: RateLimiter;
+  GOOGLE_MAPS_API_KEY?: string;
 }
 
 async function readJson(request: Request): Promise<unknown> {
@@ -38,7 +41,8 @@ async function readJson(request: Request): Promise<unknown> {
 }
 
 export function createPublicApi(inventory: (env: Env) => InventoryGateway = env =>
-  new RemoteInventory(env.INVENTORY_API_BASE || "https://demo.jfunk42.com/inventory_api/", env.INVENTORY_API_TOKEN)) {
+  new RemoteInventory(env.INVENTORY_API_BASE || "https://demo.jfunk42.com/inventory_api/", env.INVENTORY_API_TOKEN),
+  geocoder: (env: Env) => LocationLookup = env => googleGeocoder(env.GOOGLE_MAPS_API_KEY)) {
   return {
     async fetch(request: Request, env: Env) {
       const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(body, {
@@ -72,6 +76,13 @@ export function createPublicApi(inventory: (env: Env) => InventoryGateway = env 
         if (!route.startsWith(`${API_PATH}/`)) return json({ error: "Route not found." }, 404);
         const endpoint = route.slice(API_PATH.length);
         const method = request.method;
+        if (endpoint === "/geocode" && method === "POST") {
+          const result = locationQuerySchema.safeParse(await readJson(request));
+          if (!result.success) throw new InputError("Enter an address or ZIP code (2-500 characters).");
+          const attempt = await env.GEOCODE_RATE_LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") || "unknown" });
+          if (!attempt.success) return json({ error: "Too many location searches. Try again in a minute." }, 429);
+          return json(await geocoder(env)(result.data.address));
+        }
         if (endpoint === "/session" && method === "GET") return json({ authenticated: await auth.authenticated(request) });
         if (endpoint === "/session" && method === "POST") {
           const attempt = await env.LOGIN_RATE_LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") || "unknown" });
@@ -139,6 +150,7 @@ export function createPublicApi(inventory: (env: Env) => InventoryGateway = env 
       } catch (error) {
         if (error instanceof InputError) return json({ error: error.message }, error.status);
         if (error instanceof InventoryError) return json({ error: error.message }, error.status);
+        if (error instanceof GeocodingError) return json({ error: error.message }, error.status);
         console.error("Hosted API request failed:", error instanceof Error ? error.message : "Unknown error");
         return json({ error: "The hosted service could not complete this request." }, 503);
       }

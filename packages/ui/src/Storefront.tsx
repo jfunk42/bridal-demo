@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   API_BASE, api, defaultFilters, fabrics, filterProducts, findNearbyGowns, money, productImage, silhouettes, storefrontLinks,
-  type CartItem, type Catalog, type Filters, type Order, type Product
+  type CartItem, type Catalog, type Filters, type LocationMatch, type Order, type Product
 } from "@bridal-demo/core";
 
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
@@ -53,9 +53,8 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
   const [busy, setBusy] = useState(false);
   const [order, setOrder] = useState<Order | null>(null);
   const [mobileFilters, setMobileFilters] = useState(false);
-  const [origin, setOrigin] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [latitude, setLatitude] = useState("");
-  const [longitude, setLongitude] = useState("");
+  const [origin, setOrigin] = useState<LocationMatch | null>(null);
+  const [address, setAddress] = useState("");
   const [radiusKm, setRadiusKm] = useState(100);
   const [nearbyError, setNearbyError] = useState("");
   const [locating, setLocating] = useState(false);
@@ -82,26 +81,30 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
   };
   const locate = () => {
     const request = ++locationRequest.current;
-    setNearbyError("");
-    if (!navigator.geolocation) { setNearbyError("Geolocation is unavailable. Enter coordinates below instead."); return; }
+    setNearbyError(""); setOrigin(null);
+    if (!navigator.geolocation) { setNearbyError("Geolocation is unavailable. Enter an address or ZIP code below instead."); return; }
     setLocating(true);
     navigator.geolocation.getCurrentPosition(position => {
       if (request !== locationRequest.current) return;
       const { latitude, longitude } = position.coords;
-      setOrigin({ latitude, longitude }); setLatitude(String(latitude)); setLongitude(String(longitude)); setLocating(false); setFilters(previous => ({ ...previous, readyOnly: false }));
+      setOrigin({ latitude, longitude, formattedAddress: "your current location" }); setLocating(false); setFilters(previous => ({ ...previous, readyOnly: false }));
     }, reason => {
       if (request !== locationRequest.current) return;
       setLocating(false);
-      setNearbyError(reason.code === 1 ? "Location permission denied. Enter coordinates below instead." : "Your location could not be determined. Enter coordinates below instead.");
+      setNearbyError(reason.code === 1 ? "Location permission denied. Enter an address or ZIP code below instead." : "Your location could not be determined. Enter an address or ZIP code below instead.");
     }, { timeout: 10000, maximumAge: 60000 });
   };
-  const useCoordinates = (event: React.FormEvent) => {
+  const useAddress = async (event: React.FormEvent) => {
     event.preventDefault();
-    const lat = Number(latitude), lon = Number(longitude);
-    if (!latitude.trim() || !longitude.trim() || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-      setNearbyError("Enter both latitude (−90 to 90) and longitude (−180 to 180)."); return;
-    }
-    locationRequest.current += 1; setLocating(false); setNearbyError(""); setOrigin({ latitude: lat, longitude: lon }); setFilters(previous => ({ ...previous, readyOnly: false }));
+    const request = ++locationRequest.current;
+    setLocating(true); setNearbyError(""); setOrigin(null);
+    try {
+      const location = await api<LocationMatch>("/geocode", { method: "POST", body: JSON.stringify({ address: address.trim() }) }, apiBase);
+      if (request !== locationRequest.current) return;
+      setOrigin(location); setFilters(previous => ({ ...previous, readyOnly: false }));
+    } catch (reason) {
+      if (request === locationRequest.current) setNearbyError(reason instanceof Error ? reason.message : "The address could not be found.");
+    } finally { if (request === locationRequest.current) setLocating(false); }
   };
 
   const filter = <K extends keyof Filters>(key: K, value: Filters[K]) => setFilters(previous => ({ ...previous, [key]: value }));
@@ -191,9 +194,10 @@ export function Storefront({ initialCatalog, variant, apiBase = API_BASE, public
         <section className="nearby-panel" aria-labelledby="nearby-title">
           <div><span className="eyebrow">TRY IT ON, CLOSER TO HOME</span><h3 id="nearby-title">Find gown near me</h3><p>Discover in-stock samples at showrooms with a known location. Contact the showroom to confirm sample availability before visiting.</p></div>
           <div className="nearby-controls"><button className="button primary" onClick={locate} disabled={locating}>{locating ? "Finding your location..." : "Find gown near me"}</button><label className="field-label">Search radius<select aria-label="Search radius" value={radiusKm} onChange={event => setRadiusKm(Number(event.target.value))}>{[25, 50, 100, 250, 500].map(value => <option key={value} value={value}>{value} km</option>)}</select></label><button className="text-button" onClick={clearNearby}>Clear nearby</button></div>
-          <details><summary>Enter coordinates instead</summary><form className="nearby-coordinate-form" onSubmit={useCoordinates}><label className="field-label">Latitude<input type="number" step="any" min="-90" max="90" required value={latitude} onChange={event => setLatitude(event.target.value)} /></label><label className="field-label">Longitude<input type="number" step="any" min="-180" max="180" required value={longitude} onChange={event => setLongitude(event.target.value)} /></label><button className="button secondary">Search nearby</button></form></details>
+          <form className="nearby-address-form" onSubmit={useAddress}><label className="field-label">Address or ZIP code<input type="text" required minLength={2} maxLength={500} placeholder="e.g. 84003 or a street address" value={address} onChange={event => { setAddress(event.target.value); clearNearby(); }} /></label><button className="button secondary" disabled={locating}>{locating ? "Finding location..." : "Search nearby"}</button></form>
+          <p className="location-help">Address searches are sent to <span className="google-attribution" translate="no">Google Maps</span> only when you search. ZIP codes use an approximate area centre; your search is not saved.</p>
           {nearbyError && <p className="error" role="alert">{nearbyError}</p>}
-          {origin && <p className="nearby-status" role="status">Nearest samples within {radiusKm} km of {origin.latitude.toFixed(4)}, {origin.longitude.toFixed(4)}. {products.length} matching gowns. Nearest first; other collection filters still apply.</p>}
+          {origin && <p className="nearby-status" role="status">Nearest samples within {radiusKm} km of {origin.formattedAddress}. {products.length} matching gowns. Nearest first; other collection filters still apply.</p>}
         </section>
         <div className="catalog-toolbar">
           <div><button className="filter-toggle" onClick={() => setMobileFilters(!mobileFilters)} aria-expanded={mobileFilters}><Icon name="tune" size={17} /> Filters</button><span className="results-count">{products.length} gowns to fall for</span></div>

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { createError, useFetch, useRuntimeConfig } from "#imports";
 import {
   API_PATH, api, defaultFilters, fabrics, filterProducts, findNearbyGowns, money, productImage, silhouettes, storefrontLinks,
-  type CartItem, type Catalog, type Order, type Product
+  type CartItem, type Catalog, type LocationMatch, type Order, type Product
 } from "@bridal-demo/core";
 
 const config = useRuntimeConfig();
@@ -31,9 +31,8 @@ const info = ref("");
 const detailDialog = ref<HTMLDialogElement | null>(null);
 const bagDialog = ref<HTMLDialogElement | null>(null);
 const infoDialog = ref<HTMLDialogElement | null>(null);
-const origin = ref<{ latitude: number; longitude: number } | null>(null);
-const latitude = ref("");
-const longitude = ref("");
+const origin = ref<LocationMatch | null>(null);
+const address = ref("");
 const radiusKm = ref(100);
 const nearbyError = ref("");
 const locating = ref(false);
@@ -57,27 +56,29 @@ onBeforeUnmount(() => { locationRequest += 1; });
 function clearNearby() { locationRequest += 1; origin.value = null; locating.value = false; nearbyError.value = ""; }
 function locate() {
   const request = ++locationRequest;
-  nearbyError.value = "";
-  if (!navigator.geolocation) { nearbyError.value = "Geolocation is unavailable. Enter coordinates below instead."; return; }
+  nearbyError.value = ""; origin.value = null;
+  if (!navigator.geolocation) { nearbyError.value = "Geolocation is unavailable. Enter an address or ZIP code below instead."; return; }
   locating.value = true;
   navigator.geolocation.getCurrentPosition(position => {
     if (request !== locationRequest) return;
-    origin.value = { latitude: position.coords.latitude, longitude: position.coords.longitude };
-    latitude.value = String(position.coords.latitude); longitude.value = String(position.coords.longitude);
+    origin.value = { latitude: position.coords.latitude, longitude: position.coords.longitude, formattedAddress: "your current location" };
     locating.value = false; filters.readyOnly = false;
   }, reason => {
     if (request !== locationRequest) return;
     locating.value = false;
-    nearbyError.value = reason.code === 1 ? "Location permission denied. Enter coordinates below instead." : "Your location could not be determined. Enter coordinates below instead.";
+    nearbyError.value = reason.code === 1 ? "Location permission denied. Enter an address or ZIP code below instead." : "Your location could not be determined. Enter an address or ZIP code below instead.";
   }, { timeout: 10000, maximumAge: 60000 });
 }
-function useCoordinates() {
-  const lat = Number(latitude.value), lon = Number(longitude.value);
-  if (!String(latitude.value).trim() || !String(longitude.value).trim() || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-    nearbyError.value = "Enter both latitude (−90 to 90) and longitude (−180 to 180)."; return;
-  }
-  locationRequest += 1; locating.value = false; nearbyError.value = "";
-  origin.value = { latitude: lat, longitude: lon }; filters.readyOnly = false;
+async function useAddress() {
+  const request = ++locationRequest;
+  locating.value = true; nearbyError.value = ""; origin.value = null;
+  try {
+    const location = await api<LocationMatch>("/geocode", { method: "POST", body: JSON.stringify({ address: address.value.trim() }) }, apiBase);
+    if (request !== locationRequest) return;
+    origin.value = location; filters.readyOnly = false;
+  } catch (reason) {
+    if (request === locationRequest) nearbyError.value = reason instanceof Error ? reason.message : "The address could not be found.";
+  } finally { if (request === locationRequest) locating.value = false; }
 }
 function distanceFor(id: string) { return nearbyProducts.value?.find(product => product.id === id)?.distanceKm; }
 function showroomAddress(product: Product) {
@@ -159,9 +160,10 @@ async function submitEnquiry() {
         <section class="nearby-panel" aria-labelledby="nearby-title">
           <div><span class="eyebrow">TRY IT ON, CLOSER TO HOME</span><h3 id="nearby-title">Find gown near me</h3><p>Discover in-stock samples at showrooms with a known location. Contact the showroom to confirm sample availability before visiting.</p></div>
           <div class="nearby-controls"><button class="button primary" :disabled="locating" @click="locate">{{ locating ? 'Finding your location...' : 'Find gown near me' }}</button><label class="field-label">Search radius<select v-model.number="radiusKm" aria-label="Search radius"><option v-for="value in [25, 50, 100, 250, 500]" :key="value" :value="value">{{ value }} km</option></select></label><button class="text-button" @click="clearNearby">Clear nearby</button></div>
-          <details><summary>Enter coordinates instead</summary><form class="nearby-coordinate-form" @submit.prevent="useCoordinates"><label class="field-label">Latitude<input v-model="latitude" type="number" step="any" min="-90" max="90" required></label><label class="field-label">Longitude<input v-model="longitude" type="number" step="any" min="-180" max="180" required></label><button class="button secondary">Search nearby</button></form></details>
+          <form class="nearby-address-form" @submit.prevent="useAddress"><label class="field-label">Address or ZIP code<input v-model="address" type="text" required minlength="2" maxlength="500" placeholder="e.g. 84003 or a street address" @input="clearNearby"></label><button class="button secondary" :disabled="locating">{{ locating ? 'Finding location...' : 'Search nearby' }}</button></form>
+          <p class="location-help">Address searches are sent to <span class="google-attribution" translate="no">Google Maps</span> only when you search. ZIP codes use an approximate area centre; your search is not saved.</p>
           <p v-if="nearbyError" class="error" role="alert">{{ nearbyError }}</p>
-          <p v-if="origin" class="nearby-status" role="status">Nearest samples within {{ radiusKm }} km of {{ origin.latitude.toFixed(4) }}, {{ origin.longitude.toFixed(4) }}. {{ products.length }} matching gowns. Nearest first; other collection filters still apply.</p>
+          <p v-if="origin" class="nearby-status" role="status">Nearest samples within {{ radiusKm }} km of {{ origin.formattedAddress }}. {{ products.length }} matching gowns. Nearest first; other collection filters still apply.</p>
         </section>
         <div class="catalog-toolbar"><div><button class="filter-toggle" :aria-expanded="mobileFilters" @click="mobileFilters = !mobileFilters">Filters &nbsp; &equiv;</button><span class="results-count">{{ products.length }} gowns to fall for</span></div><span v-if="origin" class="results-count">Nearest first</span><label v-else class="sort-label">Sort by <select v-model="filters.sort" aria-label="Sort gowns"><option value="featured">Featured</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="name">Name</option></select></label></div>
         <div class="catalog-layout">

@@ -17,6 +17,14 @@
   ],
   "ratelimits": [
     {
+      "name": "GEOCODE_RATE_LIMIT",
+      "namespace_id": "1004",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
+    },
+    {
       "name": "RATE_LIMIT",
       "namespace_id": "1001",
       "simple": {
