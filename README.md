@@ -194,6 +194,15 @@ actual commerce/reservation service.
 
 ## Public previews
 
+**Verified deployment (2026-12-01):** Inventory-backed gown discovery, descriptors
+and the showroom dashboard are deployed across all three storefronts. Six
+fictional demo showrooms are provisioned near 84003 and 90210, with simulated
+samples assigned and existing stock quantities unchanged. All 12 read-only live
+Playwright checks passed, covering desktop/mobile browsing, descriptor search,
+both nearby-discovery regions, hosted admin fields, authentication boundaries
+and disabled public enquiries. The isolated local browser suite also passed
+all eight tests, including editing and persistence without real-inventory writes.
+
 The GitHub repository includes Cloudflare Workers deployment configuration for
 genuine Remix SSR, Nuxt/Nitro SSR, and Next Pages Router SSR:
 
