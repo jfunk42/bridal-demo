@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { API_PATH } from "@bridal-demo/core";
+import { API_PATH, purchasingRoutes } from "@bridal-demo/core";
 import { createApp } from "./server.ts";
 import { InputError, Store } from "./store.ts";
 import { TestInventory } from "./test-inventory.ts";
@@ -65,6 +65,70 @@ test("enquiries validate availability and variants without reserving inventory",
     assert.equal(store.product(product.id)!.stock, product.stock);
     assert.throws(() => store.updateOrder(order.id, "confirmed"), InputError);
   } finally { store.db.close(); }
+});
+
+test("special-order routes require an admin session and only the studio origin may write", async t => {
+  const store = new Store(":memory:");
+  const server = createApp(store, new TestInventory(store.products()));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    store.db.close();
+  });
+
+  await t.test("sample-order writes require an explicitly enabled test API and valid fixture data", async t => {
+    const store = new Store(":memory:");
+    const inventory = new TestInventory(store.products());
+    const server = createApp(store, inventory, undefined, undefined, inventory.purchasing.addSample);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(async () => {
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+      store.db.close();
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const base = `http://127.0.0.1:${address.port}${API_PATH}`;
+    const login = await fetch(`${base}/session`, { method: "POST", body: JSON.stringify({ password: "local-demo" }) });
+    const cookie = login.headers.get("set-cookie")!.split(";")[0];
+    const input = { orderDate: "2026-01-15", eventDate: "2027-01-15", associate: "Morgan Reed", contact: "Sample Contact A",
+      percentPaid: 25, items: [{ gown: 1, quantity: 2, size: "12" }] };
+    const create = (body: unknown, headers: Record<string, string>) =>
+      fetch(`${base}/posTransactions`, { method: "POST", body: JSON.stringify(body), headers });
+    assert.equal((await create(input, { Origin: "http://localhost:3002" })).status, 401);
+    assert.equal((await create(input, { Cookie: cookie, Origin: "http://localhost:3000" })).status, 403);
+    const headers = { Cookie: cookie, Origin: "http://localhost:3002" };
+    assert.equal((await create({ ...input, eventDate: "2025-01-01" }, headers)).status, 400);
+    const created = await create(input, headers);
+    assert.equal(created.status, 201);
+    const result = await created.json();
+    assert.equal(result.balanceDue, 2850);
+    assert.equal(result.lineItems[0].inventoryItem.fabric, "Lace");
+    assert.equal((await (await fetch(`${base}${purchasingRoutes.unissued}`, { headers })).json()).total, 3);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}${API_PATH}`;
+  assert.equal((await fetch(`${base}${purchasingRoutes.unissued}`)).status, 401);
+  const login = await fetch(`${base}/session`, { method: "POST", body: JSON.stringify({ password: "local-demo" }) });
+  const cookie = login.headers.get("set-cookie")!.split(";")[0];
+  const headers = { Cookie: cookie };
+  const initial = await fetch(`${base}${purchasingRoutes.unissued}`, { headers });
+  assert.equal(initial.headers.get("cache-control"), "no-store");
+  assert.equal((await initial.json()).total, 2);
+  assert.equal((await fetch(`${base}/posTransactions`, {
+    method: "POST", headers: { ...headers, Origin: "http://localhost:3002" }, body: "{}"
+  })).status, 404);
+  const write = (origin: string) => fetch(`${base}${purchasingRoutes.create(1)}`, {
+    method: "POST", headers: { ...headers, Origin: origin }, body: JSON.stringify([{ id: 3 }])
+  });
+  assert.equal((await write("http://localhost:3000")).status, 403);
+  assert.equal((await write("http://localhost:3002")).status, 200);
+  const after = await fetch(`${base}${purchasingRoutes.unissued}`, { headers });
+  assert.equal((await after.json()).total, 1);
 });
 
 test("admin writes require a session, reject untrusted origins, and persist published visibility", async () => {

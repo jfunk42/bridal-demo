@@ -127,6 +127,82 @@ test("studio changes are shared by all storefronts", async ({ page, context }, t
   await expect(page.getByText("BR-", { exact: false }).first()).toBeVisible();
 });
 
+test("studio smart view filters unissued lines and refreshes the order count after purchasing", async ({ page }) => {
+  const studio = "http://localhost:3002/admin";
+  await page.goto(`${studio}/smart-view`);
+  await expect(page.getByText("Sign in to the", { exact: false })).toBeVisible();
+  await page.goto(studio);
+  await page.getByLabel("Studio password").fill("local-demo");
+  await page.getByRole("button", { name: "Enter the studio" }).click();
+  await page.getByRole("link", { name: "Smart View" }).click();
+  await expect(page.getByRole("button", { name: /New sales/ })).toBeDisabled();
+  await page.getByRole("link", { name: "2 Unissued Special Orders" }).click();
+  await page.getByRole("combobox", { name: "View", exact: true }).selectOption("items");
+  await page.getByText("Fabric", { exact: true }).click();
+  await page.getByRole("searchbox", { name: "Search fabric options" }).fill("sat");
+  await page.getByRole("checkbox", { name: "Satin", exact: true }).check();
+  await page.getByText("Fabric (1 selected)", { exact: true }).click();
+  await expect(page.getByText(/2 of 3 items match · 1 filtered out/)).toBeVisible();
+  await page.getByLabel("Select all matching rows").check();
+  await expect(page.getByText(/unavailable for multiple orders/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Split Payment" })).toBeDisabled();
+  await page.getByLabel("Bulk actions").selectOption("order");
+  await expect(page.getByRole("dialog")).toContainText("Incomplete order selection");
+  await page.getByRole("button", { name: "Back to selection" }).click();
+  await page.getByLabel("Select Satin sample gown for TRX 101").uncheck();
+  await page.getByLabel("Bulk actions").selectOption("item");
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(page.getByText(/1 linked to inventory PO/)).toBeVisible();
+  await page.getByRole("link", { name: /Smart View/ }).click();
+  await expect(page.getByRole("link", { name: "1 Unissued Special Orders" })).toBeVisible();
+});
+
+test("test order builder creates a dated order with multiple filterable gowns", async ({ page }) => {
+  await page.goto("http://localhost:3002/admin");
+  await page.getByLabel("Studio password").fill("local-demo");
+  await page.getByRole("button", { name: "Enter the studio" }).click();
+  await page.getByRole("link", { name: "Smart View" }).click();
+  await page.getByRole("link", { name: "Add test special orders" }).click();
+  await page.getByRole("button", { name: "Fill a varied example" }).click();
+  await page.getByLabel("Order date", { exact: true }).fill("2026-01-15");
+  await page.getByLabel("Event date", { exact: true }).fill("2027-03-20");
+  await page.getByRole("combobox", { name: "Associate", exact: true }).selectOption({ label: "Morgan Reed" });
+  await page.getByRole("button", { name: "Create test order" }).click();
+  await expect(page.getByRole("status")).toContainText(/Created SO #\d+ with 2 line/);
+  await page.getByRole("link", { name: "View unissued orders" }).click();
+  await page.getByLabel("Associate / User Name").fill("Morgan Reed");
+  await page.getByRole("combobox", { name: "View", exact: true }).selectOption("items");
+  await page.getByText("Fabric", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "Lace", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Tulle", exact: true }).check();
+  await expect(page.getByText("Garden Lace", { exact: false })).toBeVisible();
+  await expect(page.getByText("Cloud Tulle", { exact: false })).toBeVisible();
+  await page.getByText("Color", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "Blush", exact: true }).check();
+  await expect(page.getByText("Garden Lace", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("Cloud Tulle", { exact: false })).toBeVisible();
+});
+
+test("unissued order and item rows link to the same read-only order preview", async ({ page }) => {
+  const studio = "http://localhost:3002/admin";
+  await page.goto(studio);
+  await page.getByLabel("Studio password").fill("local-demo");
+  await page.getByRole("button", { name: "Enter the studio" }).click();
+  await page.getByRole("link", { name: "Smart View" }).click();
+  await page.getByRole("link", { name: /Unissued Special Orders/ }).click();
+  await page.getByRole("link", { name: "Edit order 101", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Special order SO #101" })).toBeVisible();
+  await expect(page.getByText("Sample Contact A", { exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Lace sample gown" })).toBeVisible();
+  for (const button of await page.getByRole("main").getByRole("button").all()) await expect(button).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  await page.getByRole("link", { name: /Unissued Special Orders/ }).click();
+  await page.getByRole("combobox", { name: "View", exact: true }).selectOption("items");
+  await page.getByRole("link", { name: "Edit Lace sample gown order 101", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Special order SO #101" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Satin sample gown" })).toBeVisible();
+});
+
 test("mobile collection has no horizontal overflow and filters remain usable", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   for (const port of [3000, 3001, 3002]) {

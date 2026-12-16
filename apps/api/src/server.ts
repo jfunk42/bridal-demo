@@ -2,15 +2,24 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { API_PATH, seedProducts } from "@bridal-demo/core";
+import { API_PATH, sampleAssociates, sampleContacts, sampleGowns, seedProducts, type SampleSpecialOrder, type SpecialOrder } from "@bridal-demo/core";
+import { z } from "zod";
 import { Store, InputError } from "./store.ts";
 import { dressArt } from "./art.ts";
 import { configuredInventory, InventoryError, type InventoryGateway } from "./inventory.ts";
+import { purchasingRoute } from "./purchasing.ts";
 import { configuredGeocoder, GeocodingError, googleGeocoder, locationQuerySchema, type LocationLookup } from "./geocoding.ts";
 import { loginSchema, orderSchema, orderStatusSchema, productSchema, productUpdateSchema, settingsSchema, showroomSchema } from "./schemas.ts";
 const hash = (value: string) => createHash("sha256").update(value).digest();
+const sampleSchema = z.strictObject({
+  orderDate: z.iso.date(), eventDate: z.iso.date(), contact: z.enum(sampleContacts), associate: z.enum(sampleAssociates),
+  percentPaid: z.number().int().min(0).max(100),
+  items: z.array(z.strictObject({ gown: z.number().int().min(0).max(sampleGowns.length - 1),
+    quantity: z.number().int().min(1).max(10), size: z.enum(["2", "4", "6", "8", "10", "12", "14", "16", "18", "20"]) })).min(1).max(12)
+}).refine(input => input.eventDate >= input.orderDate, { message: "Event date must be on or after the order date." });
 
-export function createApp(store: Store, inventory: InventoryGateway, password = "local-demo", lookup: LocationLookup = googleGeocoder(undefined)) {
+export function createApp(store: Store, inventory: InventoryGateway, password = "local-demo",
+  lookup: LocationLookup = googleGeocoder(undefined), addSampleOrder?: (input: SampleSpecialOrder) => SpecialOrder) {
   const sessions = new Map<string, number>();
   const allowedOrigins = new Set([3000, 3001, 3002].flatMap(port => [`http://localhost:${port}`, `http://127.0.0.1:${port}`]));
   const attempts = new Map<string, { count: number; until: number }>();
@@ -74,7 +83,10 @@ export function createApp(store: Store, inventory: InventoryGateway, password = 
         attempt.count += 1; locationAttempts.set(address, attempt);
         return json(res, 200, await lookup(result.data.address));
       }
-      if (route === "/session" && method === "GET") return json(res, 200, { authenticated: loggedIn(req) });
+      if (route === "/session" && method === "GET") {
+        const authenticated = loggedIn(req);
+        return json(res, 200, { authenticated, ...(authenticated && addSampleOrder ? { sampleOrders: true } : {}) });
+      }
       if (route === "/session" && method === "POST") {
         const address = req.socket.remoteAddress ?? "local";
         const attempt = attempts.get(address);
@@ -103,6 +115,20 @@ export function createApp(store: Store, inventory: InventoryGateway, password = 
         return json(res, 201, store.placeOrder(result.data.items, result.data.storefront, await inventory.catalog(store.products())));
       }
       if (!loggedIn(req)) return json(res, 401, { error: "Sign in to the studio to continue." });
+      if (route === "/posTransactions" && method === "POST" && addSampleOrder) {
+        if (origin !== "http://localhost:3002" && origin !== "http://127.0.0.1:3002") {
+          return json(res, 403, { error: "Sample orders require the studio origin." });
+        }
+        const input = sampleSchema.safeParse(await read(req));
+        if (!input.success) throw new InputError(input.error.issues[0].message);
+        return json(res, 201, addSampleOrder(input.data));
+      }
+      if (/^\/(?:posTransactions|purchaseOrders)\//.test(route)) {
+        if (!inventory.purchasing) return json(res, 503, { error: "Special-order purchasing is not configured on this server." });
+        const result = await purchasingRoute(route, method, inventory.purchasing, () => read(req),
+          origin === "http://localhost:3002" || origin === "http://127.0.0.1:3002");
+        if (result) return json(res, result.status, result.body);
+      }
       if (route === "/showrooms" && method === "GET") return json(res, 200, await inventory.showrooms());
       const showroomId = route.match(/^\/showrooms\/([1-9]\d*)$/)?.[1];
       if ((route === "/showrooms" && method === "POST") || (showroomId && method === "PATCH")) {

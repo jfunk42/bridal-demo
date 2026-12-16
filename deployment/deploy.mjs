@@ -34,8 +34,9 @@ function wrangler(args, config, input) {
   run(["exec", "-w", "@bridal-demo/next", "--", "wrangler", ...args, "--config", resolve(config)], input);
 }
 
-run(["run", "admin:provision"]);
-wrangler(["deploy"], "deployment/api.wrangler.jsonc");
+if (process.env.BRIDAL_PROVISION_ADMIN === "1") run(["run", "admin:provision"]);
+wrangler(["deploy", "--var", `BRIDAL_HOSTED_PURCHASING:${process.env.BRIDAL_HOSTED_PURCHASING === "1" ? "1" : "0"}`],
+  "deployment/api.wrangler.jsonc");
 wrangler(["secret", "put", "INVENTORY_API_TOKEN"], "deployment/api.wrangler.jsonc", process.env.INVENTORY_API_TOKEN);
 if (process.env.GOOGLE_MAPS_API_KEY) {
   wrangler(["secret", "put", "GOOGLE_MAPS_API_KEY"], "deployment/api.wrangler.jsonc", process.env.GOOGLE_MAPS_API_KEY);

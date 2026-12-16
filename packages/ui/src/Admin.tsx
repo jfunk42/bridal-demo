@@ -3,6 +3,7 @@ import { API_BASE, api as requestApi, fabrics, money, productImage as gownImage,
 import { Icon, Modal } from "./Storefront.tsx";
 
 type Section = "overview" | "products" | "showrooms" | "orders" | "settings";
+type StudioSession = { authenticated: boolean; purchasing?: boolean };
 const newProduct = (): Product => ({
   id: "", name: "", description: "", price: 129000, compareAt: null, silhouette: "A-line",
   fabric: "Satin", trim: "", retailerId: "", sizes: ["4", "6", "8", "10", "12", "14", "16"], colors: ["Ivory", "Champagne", "Pearl"],
@@ -19,6 +20,7 @@ export function Admin({ apiBase = API_BASE, hosted = false }: { apiBase?: string
   const productImage = (product: Product) => gownImage(product, apiBase);
   const links = storefrontLinks(hosted);
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
+  const [purchasing, setPurchasing] = useState(false);
   const [password, setPassword] = useState("");
   const [section, setSection] = useState<Section>("overview");
   const [products, setProducts] = useState<Product[]>([]);
@@ -42,8 +44,9 @@ export function Admin({ apiBase = API_BASE, hosted = false }: { apiBase?: string
   };
   useEffect(() => {
     setBusy(true);
-    api<{ authenticated: boolean }>("/session").then(async session => {
+    api<StudioSession>("/session").then(async session => {
       setAuthenticated(session.authenticated);
+      setPurchasing(session.purchasing === true);
       if (session.authenticated) await load();
     }).catch(reason => {
       setAuthenticated(false); setError(reason instanceof Error ? reason.message : "The studio service is unavailable.");
@@ -53,7 +56,8 @@ export function Admin({ apiBase = API_BASE, hosted = false }: { apiBase?: string
   const login = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setError("");
     try {
-      await api("/session", { method: "POST", body: JSON.stringify({ password }) });
+      const session = await api<StudioSession>("/session", { method: "POST", body: JSON.stringify({ password }) });
+      setPurchasing(session.purchasing === true);
       setAuthenticated(true); setPassword(""); await load();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not open the studio."); }
     finally { setBusy(false); }
@@ -168,7 +172,7 @@ export function Admin({ apiBase = API_BASE, hosted = false }: { apiBase?: string
 
   return <div className="studio">
     <aside className="studio-sidebar"><a className="studio-brand" href={hosted ? links.studio : "/admin"}><span className="studio-logo">B<span>.</span></span><div>The Bridal Edit<small>CONTENT STUDIO</small></div></a><span className="sidebar-label">YOUR WORKSPACE</span><nav aria-label="Studio navigation">{navigation.map(item => <button key={item.id} className={section === item.id ? "selected" : ""} onClick={() => { setSection(item.id); setError(""); }}><Icon name={item.icon} size={19} />{item.label}{item.id === "orders" && <span className="sidebar-count">{orders.filter(order => order.status === "new").length}</span>}</button>)}</nav><div className="sidebar-bottom"><span className="connection-dot" /> Live inventory API<p>One collection.<br />Three beautiful possibilities.</p><a href={links.remix} target="_blank" rel="noreferrer">Visit storefront <Icon name="arrow" size={16} /></a><button onClick={logout}>Sign out</button></div></aside>
-    <div className="studio-body"><header className="studio-topbar"><div><span className="connection-dot" />Demo workspace <span className="topbar-divider">/</span><span>{hosted ? "Changes persist in hosted SQLite" : "Changes persist locally"}</span></div><div><span className="avatar">DE</span><span>Demo editor</span></div></header>
+    <div className="studio-body"><header className="studio-topbar"><div><span className="connection-dot" />Demo workspace <span className="topbar-divider">/</span><span>{hosted ? "Changes persist in hosted SQLite" : "Changes persist locally"}</span></div><div>{(!hosted || purchasing) && <a href={hosted ? `${links.studio}smart-view/` : "/admin/smart-view"}>Smart View</a>}<span className="avatar">DE</span><span>Demo editor</span></div></header>
       <main className="studio-main"><div className="studio-page-heading"><div><span className="eyebrow">THE BRIDAL EDIT / STUDIO</span><h1>{section === "overview" ? "Good things are taking shape." : section === "products" ? "Your collection" : section === "orders" ? "Every new beginning" : section === "showrooms" ? "Your showroom network" : "The finishing touches"}</h1><p>{section === "overview" ? "A little overview of your collection and what comes next." : section === "products" ? "Consider every detail. Your changes appear across all three storefronts." : section === "orders" ? "Demo enquiries, thoughtfully kept in one place. No real payments." : section === "showrooms" ? "Real locations and clear availability help brides discover nearby samples." : "The shared details that make each experience feel like you."}</p></div>{(section === "overview" || section === "products") && <button className="button admin-primary" disabled={busy} onClick={() => { setEditor(newProduct()); setError(""); }}>+ Add a gown</button>}</div>
       {notice && <div className="studio-notice" role="status"><Icon name="check" size={18} />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Icon name="close" size={16} /></button></div>}
       {error && !editor && !showroomEditor && <p className="error studio-error" role="alert">{error}</p>}

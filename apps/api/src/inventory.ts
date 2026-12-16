@@ -2,9 +2,10 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadEnvFile } from "node:process";
-import type { Product, Showroom } from "@bridal-demo/core";
+import { eligibleLines, purchasingEmployee, type Product, type Showroom } from "@bridal-demo/core";
 import type { ShowroomInput } from "./schemas.ts";
 import { z } from "zod";
+import { linkedLine, purchasingRetailer, targetSchema, validateOrder, type PurchasingGateway } from "./purchasing.ts";
 
 const PREFIX = "bridal-demo:";
 const itemSchema = z.object({
@@ -57,6 +58,7 @@ export class InventoryError extends Error {
 }
 
 export interface InventoryGateway {
+  purchasing?: PurchasingGateway;
   catalog(products: Product[]): Promise<Product[]>;
   create(product: Product): Promise<Product>;
   setStock(product: Product, stock: number, version: number | undefined): Promise<Product>;
@@ -65,32 +67,113 @@ export interface InventoryGateway {
   saveShowroom(input: ShowroomInput, id?: number): Promise<Showroom>;
 }
 
+export const demoInventoryBase = "https://demo.jfunk42.com/inventory_api/";
+
 export class RemoteInventory implements InventoryGateway {
+  purchasing?: PurchasingGateway;
   private base: string;
   private token: string;
-  constructor(base: string, token: string) {
+  constructor(base: string, token: string, purchasingMode: false | "local" | "hosted-demo" = false) {
     const url = new URL(base);
     if (url.protocol !== "https:" && url.hostname !== "127.0.0.1") throw new Error("Inventory API must use HTTPS.");
     if (!token) throw new Error("INVENTORY_API_TOKEN is required; configure the external inventory credential file.");
     this.base = base.replace(/\/+$/, "");
     this.token = token;
+    if (purchasingMode) {
+      if (purchasingMode === "local" && url.hostname !== "127.0.0.1") {
+        throw new Error("Local special-order purchasing is enabled only against local inventory.");
+      }
+      if (purchasingMode === "hosted-demo" && this.base !== demoInventoryBase.slice(0, -1)) {
+        throw new Error("Hosted special-order purchasing requires the jfunk42 demo inventory.");
+      }
+      this.purchasing = {
+        orders: async () => {
+          const raw = await this.pages("/api/posTransactions/unissuedSpecialOrders", "GET", z.unknown());
+          const result = raw.map(record => validateOrder(record));
+          if (result.some(record => !record || record.retailerId !== purchasingRetailer)) {
+            throw new InventoryError("Inventory returned invalid or out-of-scope special orders.");
+          }
+          const orders = result.flatMap(record => record && eligibleLines(record.order).length ? [record.order] : []);
+          if (new Set(orders.map(order => order.id)).size !== orders.length ||
+              new Set(orders.flatMap(order => order.lineItems.map(line => line.id))).size !== orders.flatMap(order => order.lineItems).length) {
+            throw new InventoryError("Inventory returned duplicate special orders or lines. Refresh the worklist.");
+          }
+          return orders;
+        },
+        order: async id => {
+          const parsed = validateOrder(await this.request(`/api/posTransactions/${id}`, "GET"));
+          if (!parsed || parsed.retailerId !== purchasingRetailer || parsed.order.id !== id) {
+            throw new InventoryError("Inventory returned an invalid or out-of-scope special order.");
+          }
+          return parsed.order;
+        },
+        targets: async () => {
+          const targets = await this.pages("/api/purchaseOrders/list", "POST",
+            z.object({ retailerId: z.string().nullish(), status: z.string().nullish() }).passthrough(),
+            { retailerId: purchasingRetailer, status: "pending" });
+          return targets.flatMap(row => {
+            if (row.retailerId !== purchasingRetailer || row.status !== "pending") return [];
+            const parsed = targetSchema.safeParse(row);
+            if (!parsed.success) throw new InventoryError("Inventory returned an invalid purchase order.");
+            const { id, vendorId, purchaseOrderNumber, vendorName } = parsed.data;
+            return [{ id, vendorId, purchaseOrderNumber, vendorName }];
+          });
+        },
+        create: async ids => {
+          const parsed = z.array(linkedLine).safeParse(await this.request(
+            `/api/purchaseOrders/createForTrxItems/${purchasingEmployee}/false`, "POST", ids.map(id => ({ id }))));
+          if (!parsed.success || parsed.data.length !== ids.length || ids.some(id => !parsed.data.some(row => row.id === id)) ||
+              new Set(parsed.data.map(row => row.purchaseOrderId)).size !== 1) {
+            throw new InventoryError("Inventory did not confirm all PO links. Refresh before retrying.");
+          }
+          return parsed.data;
+        },
+        associate: async (id, target, contact) => {
+          const parsed = linkedLine.safeParse(await this.request(
+            `/api/purchaseOrders/${target}/addTransactionItem/${contact}/${purchasingEmployee}/false`, "POST", { id }));
+          if (!parsed.success || parsed.data.id !== id || parsed.data.purchaseOrderId !== target) {
+            throw new InventoryError("Inventory did not confirm the PO link. Refresh before retrying.");
+          }
+          return parsed.data;
+        }
+      };
+    }
   }
 
   private async request(path: string, method: string, body?: unknown): Promise<unknown> {
     let response: Response;
     try {
       response = await fetch(`${this.base}${path}`, {
-        method, headers: { token: this.token, "Content-Type": "application/json", "User-Agent": "BridalDemo/0.1" },
+        method, headers: { token: this.token, "Content-Type": "application/json", "User-Agent": "BridalDemo/0.1" }, redirect: "manual",
         body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60000)
       });
     } catch { throw new InventoryError("The inventory service is unreachable. No local stock fallback is used."); }
     if (!response.ok) {
-      if (response.status === 409) throw new InventoryError("Inventory changed in another session. Reload the gown before saving.", 409);
+      if (response.status === 409) throw new InventoryError(path.includes("/purchaseOrders/") ?
+        "The order or purchase order changed. Refresh the worklist before retrying." :
+        "Inventory changed in another session. Reload the gown before saving.", 409);
       if (response.status === 401 || response.status === 403) throw new InventoryError("The inventory service rejected its server-side credentials.");
       throw new InventoryError(`The inventory service returned HTTP ${response.status}.`);
     }
     try { return await response.json(); }
     catch { throw new InventoryError("The inventory service returned an invalid response."); }
+  }
+
+  private async pages<T>(path: string, method: string, schema: z.ZodType<T>, body?: unknown): Promise<T[]> {
+    const records: T[] = [];
+    let total: number | undefined;
+    for (let page = 1; page <= 20; page++) {
+      const result = z.object({ total: z.number().int().min(0).max(2000), result: z.array(schema).max(100) })
+        .safeParse(await this.request(`${path}?size=100&page=${page}`, method, body));
+      if (!result.success || (total !== undefined && result.data.total !== total)) {
+        throw new InventoryError("Inventory returned an invalid, changed, or oversized worklist. Refresh and try again.");
+      }
+      total = result.data.total;
+      records.push(...result.data.result);
+      if (records.length === total) return records;
+      if (!result.data.result.length || records.length > total) break;
+    }
+    throw new InventoryError("Inventory did not return every worklist page.");
   }
 
   private async items(): Promise<InventoryItem[]> {
@@ -220,5 +303,6 @@ export class RemoteInventory implements InventoryGateway {
 export function configuredInventory() {
   const file = process.env.INVENTORY_ENV_FILE || join(homedir(), ".config/cloudflare/inventory-api.env");
   if (existsSync(file)) loadEnvFile(file);
-  return new RemoteInventory(process.env.INVENTORY_API_BASE || "https://demo.jfunk42.com/inventory_api/", process.env.INVENTORY_API_TOKEN || "");
+  return new RemoteInventory(process.env.INVENTORY_API_BASE || demoInventoryBase,
+    process.env.INVENTORY_API_TOKEN || "", process.env.BRIDAL_LOCAL_PURCHASING === "1" && "local");
 }

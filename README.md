@@ -201,6 +201,39 @@ details, never inventory credentials, supplier costs, internal notes or contacts
 The REST namespace `/wp-json/bridal/v1` is deliberately CMS-like. This is not a
 WordPress installation, plugin, or a connection to a live WordPress site.
 
+### Local Smart View purchasing demo
+
+Build the sibling `inventory-api` checkout with `mvn verify`. In that checkout,
+start the API on a new, separate SQLite database with synthetic special orders:
+
+```sh
+export INVENTORY_API_TOKEN="$(openssl rand -hex 32)"
+SEED_DEMO_SPECIAL_ORDERS=1 SQLITE_URL=jdbc:sqlite:./inventory-purchasing-demo.db \
+  java -jar target/inventory-api-1.0.0.jar
+```
+
+Use the same locally generated token in the bridal development shell, then run:
+
+```sh
+export INVENTORY_API_BASE=http://127.0.0.1:8080/inventory_api/
+export BRIDAL_LOCAL_PURCHASING=1
+npm run inventory:seed
+npm run dev
+```
+
+Sign in at `http://localhost:3002/admin` and choose **Smart View**. The tile counts
+orders with at least one eligible item not linked to a PO. The worklist can
+select all matching rows across pages and create or associate POs after review.
+Payment buttons are placeholders; no funds, vendor messages or stock changes
+result from this workflow. Purchasing is disabled on the hosted preview and
+cannot be pointed at BridalLive QA. Leave the local inventory API off public
+interfaces and use only fictional data.
+
+When running against the isolated `test:serve` API, **Smart View → Add test
+special orders** builds extra sample orders with varied dates, associates and
+gowns. These orders reset on API restart. In the worklist, select multiple
+values in the searchable Fabric, Color, Trim, and Silhouette dropdowns.
+
 ## Checks
 
 ```sh
@@ -323,13 +356,12 @@ cat ~/.config/cloudflare/bridal-admin.env
 
 Hosted sessions use random 256-bit tokens whose hashes are stored in D1, expire
 after eight hours, and use Secure, HttpOnly, SameSite=Strict cookies. Logout
-revokes the server-side session. Provisioning (also run during deployment)
-revokes existing hosted sessions. To rotate the password, replace its value in
+revokes the server-side session. Explicit provisioning revokes existing hosted
+sessions. To rotate the password, replace its value in
 the external file with another cryptographically generated 32-byte base64url
 value, then run `npm run admin:provision`. Never use the local sample password.
 
-`npm run deploy` provisions the hosted database/login, builds and publishes the
-four application/API Workers, then
+`npm run deploy` builds and publishes the four application/API Workers, then
 the `/bridal/*` router. It reads Cloudflare credentials from
 `~/.config/cloudflare/api.env` (`CLOUDFLARE_ACCOUNT_ID`,
 `CLOUDFLARE_API_TOKEN`), and the inventory credential from the same external file
@@ -343,3 +375,13 @@ uploaded only as secrets on the server-side catalog Worker, never as public
 build variable. The existing inventory Worker and its domain mapping are not
 modified. Deployment requires permissions to publish Workers, set Worker
 secrets, manage D1 databases, and manage routes on the existing zone.
+For a fresh environment, `BRIDAL_PROVISION_ADMIN=1 npm run deploy` also provisions
+the database and login.
+
+To enable hosted Smart View on the jfunk42 test site, first apply inventory
+migration `0003_special_orders.sql` and deploy the updated inventory API.
+Provision fictional special orders only in the exact `bridal-demo:purchasing`
+scope; do not import real orders. Then deploy with
+`BRIDAL_HOSTED_PURCHASING=1 npm run deploy`. Sign in to the hosted studio and open
+**Smart View → Unissued Special Orders**. The hosted studio uses its separate
+password, and the **Add test special orders** builder remains local-only.

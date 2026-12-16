@@ -7,6 +7,8 @@ import snapshot from "./catalog.ts";
 import { createPublicApi } from "./api.ts";
 import router from "./router.ts";
 import { testDatabase } from "./test-database.ts";
+import { testPurchasing } from "../apps/api/src/test-purchasing.ts";
+import { purchasingRoutes } from "@bridal-demo/core";
 
 const RATE_LIMIT = { limit: async () => ({ success: true }) };
 const password = "hosted-test-credential-never-live";
@@ -19,6 +21,36 @@ function environment(t: TestContext) {
   };
 }
 const origin = { Origin: "https://demo.jfunk42.com" };
+
+test("hosted purchasing is opt-in, authenticated, same-origin and never exposes the sample builder", async t => {
+  const env = environment(t);
+  const enabled = { ...env, BRIDAL_HOSTED_PURCHASING: "1" };
+  const inventory = Object.assign(new TestInventory(snapshot.products), { purchasing: testPurchasing() });
+  const api = createPublicApi(() => inventory);
+  const request = (path: string, init?: RequestInit) =>
+    new Request(`https://demo.jfunk42.com/bridal/api/wp-json/bridal/v1${path}`, init);
+  const login = await api.fetch(request("/session", { method: "POST", headers: origin, body: JSON.stringify({ password }) }), enabled);
+  assert.equal(login.status, 200);
+  assert.deepEqual(await login.json(), { authenticated: true, purchasing: true });
+  const headers = { Cookie: login.headers.get("set-cookie")!.split(";")[0] };
+  const orders = () => request(purchasingRoutes.unissued, { headers });
+  assert.equal((await api.fetch(request(purchasingRoutes.unissued), enabled)).status, 401);
+  assert.equal((await api.fetch(orders(), env)).status, 404);
+  assert.deepEqual(await (await api.fetch(request("/session", { headers }), env)).json(), { authenticated: true });
+  const queue = await api.fetch(orders(), enabled);
+  assert.equal(queue.headers.get("cache-control"), "no-store");
+  assert.equal((await queue.json()).total, 2);
+  assert.equal((await api.fetch(request(purchasingRoutes.order(1), { headers }), enabled)).status, 200);
+  const post = (path: string, body: unknown, requestOrigin: string) => request(path, {
+    method: "POST", headers: { ...headers, Origin: requestOrigin }, body: JSON.stringify(body)
+  });
+  const create = purchasingRoutes.create(1);
+  assert.equal((await api.fetch(post(create, [{ id: 3 }], "https://elsewhere.test"), enabled)).status, 403);
+  assert.equal((await api.fetch(post(create, [{ id: 3 }], origin.Origin), enabled)).status, 200);
+  assert.equal((await (await api.fetch(orders(), enabled)).json()).total, 1);
+  assert.equal((await api.fetch(post("/posTransactions", {}, origin.Origin), enabled)).status, 404);
+  assert.equal((await api.fetch(post("/orders", {}, origin.Origin), enabled)).status, 405);
+});
 
 test("hosted Google lookup is public, same-origin, validated, no-store and separately rate-limited", async t => {
   const env = environment(t);

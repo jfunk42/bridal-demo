@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { API_PATH, seedProducts, type Catalog } from "@bridal-demo/core";
 import { dressArt } from "../apps/api/src/art.ts";
-import { InventoryError, RemoteInventory, type InventoryGateway } from "../apps/api/src/inventory.ts";
+import { demoInventoryBase, InventoryError, RemoteInventory, type InventoryGateway } from "../apps/api/src/inventory.ts";
+import { purchasingRoute } from "../apps/api/src/purchasing.ts";
 import { InputError, loginSchema, orderStatusSchema, productSchema, productUpdateSchema, settingsSchema, showroomSchema } from "../apps/api/src/schemas.ts";
 import { HostedStore, type Database } from "./hosted-store.ts";
 import { HostedAuth } from "./hosted-auth.ts";
@@ -13,6 +14,7 @@ export interface RateLimiter {
 interface Env {
   INVENTORY_API_TOKEN: string;
   INVENTORY_API_BASE?: string;
+  BRIDAL_HOSTED_PURCHASING?: string;
   ADMIN_PASSWORD_HASH: string;
   DB: Database;
   RATE_LIMIT: RateLimiter;
@@ -41,7 +43,8 @@ async function readJson(request: Request): Promise<unknown> {
 }
 
 export function createPublicApi(inventory: (env: Env) => InventoryGateway = env =>
-  new RemoteInventory(env.INVENTORY_API_BASE || "https://demo.jfunk42.com/inventory_api/", env.INVENTORY_API_TOKEN),
+  new RemoteInventory(env.INVENTORY_API_BASE || demoInventoryBase, env.INVENTORY_API_TOKEN,
+    env.BRIDAL_HOSTED_PURCHASING === "1" && "hosted-demo"),
   geocoder: (env: Env) => LocationLookup = env => googleGeocoder(env.GOOGLE_MAPS_API_KEY)) {
   return {
     async fetch(request: Request, env: Env) {
@@ -83,7 +86,10 @@ export function createPublicApi(inventory: (env: Env) => InventoryGateway = env 
           if (!attempt.success) return json({ error: "Too many location searches. Try again in a minute." }, 429);
           return json(await geocoder(env)(result.data.address));
         }
-        if (endpoint === "/session" && method === "GET") return json({ authenticated: await auth.authenticated(request) });
+        const studioSession = (authenticated: boolean) => ({
+          authenticated, ...(authenticated && env.BRIDAL_HOSTED_PURCHASING === "1" ? { purchasing: true } : {})
+        });
+        if (endpoint === "/session" && method === "GET") return json(studioSession(await auth.authenticated(request)));
         if (endpoint === "/session" && method === "POST") {
           const attempt = await env.LOGIN_RATE_LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") || "unknown" });
           if (!attempt.success) return json({ error: "Too many login attempts. Try again in a minute." }, 429);
@@ -91,7 +97,7 @@ export function createPublicApi(inventory: (env: Env) => InventoryGateway = env 
           if (!result.success) throw new InputError("Enter a valid studio password.");
           const cookie = await auth.login(result.data.password);
           return cookie
-            ? json({ authenticated: true }, 200, { "Set-Cookie": cookie })
+            ? json(studioSession(true), 200, { "Set-Cookie": cookie })
             : json({ error: "The studio password is incorrect." }, 401);
         }
         if (endpoint === "/session" && method === "DELETE") {
@@ -102,6 +108,14 @@ export function createPublicApi(inventory: (env: Env) => InventoryGateway = env 
           return json(catalog);
         }
         if (!await auth.authenticated(request)) return json({ error: "Sign in to the studio to continue." }, 401);
+        if (/^\/(?:posTransactions|purchaseOrders)(?:\/|$)/.test(endpoint)) {
+          if (env.BRIDAL_HOSTED_PURCHASING !== "1") return json({ error: "Hosted purchasing is disabled." }, 404);
+          const gateway = inventory(env).purchasing;
+          if (!gateway) return json({ error: "Hosted purchasing is not configured." }, 503);
+          const result = await purchasingRoute(endpoint, method, gateway, () => readJson(request),
+            request.headers.get("origin") === "https://demo.jfunk42.com");
+          return result ? json(result.body, result.status) : json({ error: "Purchasing route not found." }, 404);
+        }
         if (endpoint === "/showrooms" && method === "GET") return json(await inventory(env).showrooms());
         const showroomId = endpoint.match(/^\/showrooms\/([1-9]\d*)$/)?.[1];
         if ((endpoint === "/showrooms" && method === "POST") || (showroomId && method === "PATCH")) {

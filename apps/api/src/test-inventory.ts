@@ -1,8 +1,10 @@
 import type { Product, Showroom } from "@bridal-demo/core";
 import type { ShowroomInput } from "./schemas.ts";
 import { InventoryError, type InventoryGateway } from "./inventory.ts";
+import { testPurchasing } from "./test-purchasing.ts";
 
 export class TestInventory implements InventoryGateway {
+  purchasing = testPurchasing();
   private stock = new Map<string, { quantity: number; version: number }>();
   private details = new Map<string, Product>();
   private rooms: Showroom[] = [];
