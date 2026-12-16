@@ -1,8 +1,14 @@
 import { z } from "zod";
-import { eligibleLines, purchasingEmployee, type PurchaseTarget, type SpecialOrder } from "@bridal-demo/core";
+import { eligibleLines, purchasingEmployee, sampleAssociates, sampleContacts, sampleGowns, type PurchaseTarget, type SpecialOrder } from "@bridal-demo/core";
 
 export const purchasingRetailer = "bridal-demo:purchasing";
 export const positiveId = z.number().int().positive();
+export const sampleOrderSchema = z.strictObject({
+  orderDate: z.iso.date(), eventDate: z.iso.date(), contact: z.enum(sampleContacts), associate: z.enum(sampleAssociates),
+  percentPaid: z.number().int().min(0).max(100),
+  items: z.array(z.strictObject({ gown: z.number().int().min(0).max(sampleGowns.length - 1),
+    quantity: z.number().int().min(1).max(10), size: z.enum(["2", "4", "6", "8", "10", "12", "14", "16", "18", "20"]) })).min(1).max(12)
+}).refine(input => input.eventDate >= input.orderDate, { message: "Event date must be on or after the order date." });
 const text = z.string().nullish();
 const number = z.number().nullish();
 const date = z.iso.datetime({ offset: true }).nullish();

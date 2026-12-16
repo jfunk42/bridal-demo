@@ -35,7 +35,8 @@ function wrangler(args, config, input) {
 }
 
 if (process.env.BRIDAL_PROVISION_ADMIN === "1") run(["run", "admin:provision"]);
-wrangler(["deploy", "--var", `BRIDAL_HOSTED_PURCHASING:${process.env.BRIDAL_HOSTED_PURCHASING === "1" ? "1" : "0"}`],
+wrangler(["deploy", "--var", `BRIDAL_HOSTED_PURCHASING:${process.env.BRIDAL_HOSTED_PURCHASING === "1" ? "1" : "0"}`,
+  "--var", `BRIDAL_HOSTED_ORDER_BUILDER:${process.env.BRIDAL_HOSTED_ORDER_BUILDER === "1" ? "1" : "0"}`],
   "deployment/api.wrangler.jsonc");
 wrangler(["secret", "put", "INVENTORY_API_TOKEN"], "deployment/api.wrangler.jsonc", process.env.INVENTORY_API_TOKEN);
 if (process.env.GOOGLE_MAPS_API_KEY) {

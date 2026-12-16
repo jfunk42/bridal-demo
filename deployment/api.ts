@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { API_PATH, seedProducts, type Catalog } from "@bridal-demo/core";
+import { API_PATH, purchasingRoutes, seedProducts, type Catalog } from "@bridal-demo/core";
 import { dressArt } from "../apps/api/src/art.ts";
 import { demoInventoryBase, InventoryError, RemoteInventory, type InventoryGateway } from "../apps/api/src/inventory.ts";
-import { purchasingRoute } from "../apps/api/src/purchasing.ts";
+import { purchasingRoute, sampleOrderSchema } from "../apps/api/src/purchasing.ts";
 import { InputError, loginSchema, orderStatusSchema, productSchema, productUpdateSchema, settingsSchema, showroomSchema } from "../apps/api/src/schemas.ts";
 import { HostedStore, type Database } from "./hosted-store.ts";
 import { HostedAuth } from "./hosted-auth.ts";
@@ -15,6 +15,7 @@ interface Env {
   INVENTORY_API_TOKEN: string;
   INVENTORY_API_BASE?: string;
   BRIDAL_HOSTED_PURCHASING?: string;
+  BRIDAL_HOSTED_ORDER_BUILDER?: string;
   ADMIN_PASSWORD_HASH: string;
   DB: Database;
   RATE_LIMIT: RateLimiter;
@@ -86,8 +87,11 @@ export function createPublicApi(inventory: (env: Env) => InventoryGateway = env 
           if (!attempt.success) return json({ error: "Too many location searches. Try again in a minute." }, 429);
           return json(await geocoder(env)(result.data.address));
         }
+        const purchasing = env.BRIDAL_HOSTED_PURCHASING === "1";
+        const sampleOrders = purchasing && env.BRIDAL_HOSTED_ORDER_BUILDER === "1";
         const studioSession = (authenticated: boolean) => ({
-          authenticated, ...(authenticated && env.BRIDAL_HOSTED_PURCHASING === "1" ? { purchasing: true } : {})
+          authenticated, ...(authenticated && purchasing ? { purchasing: true } : {}),
+          ...(authenticated && sampleOrders ? { sampleOrders: true } : {})
         });
         if (endpoint === "/session" && method === "GET") return json(studioSession(await auth.authenticated(request)));
         if (endpoint === "/session" && method === "POST") {
@@ -108,8 +112,15 @@ export function createPublicApi(inventory: (env: Env) => InventoryGateway = env 
           return json(catalog);
         }
         if (!await auth.authenticated(request)) return json({ error: "Sign in to the studio to continue." }, 401);
+        if (endpoint === purchasingRoutes.addSample && method === "POST" && sampleOrders) {
+          const input = sampleOrderSchema.safeParse(await readJson(request));
+          if (!input.success) throw new InputError(input.error.issues[0].message);
+          const source = inventory(env);
+          if (!source.addSampleOrder) return json({ error: "The hosted test order builder is not configured." }, 503);
+          return json(await source.addSampleOrder(input.data), 201);
+        }
         if (/^\/(?:posTransactions|purchaseOrders)(?:\/|$)/.test(endpoint)) {
-          if (env.BRIDAL_HOSTED_PURCHASING !== "1") return json({ error: "Hosted purchasing is disabled." }, 404);
+          if (!purchasing) return json({ error: "Hosted purchasing is disabled." }, 404);
           const gateway = inventory(env).purchasing;
           if (!gateway) return json({ error: "Hosted purchasing is not configured." }, 503);
           const result = await purchasingRoute(endpoint, method, gateway, () => readJson(request),

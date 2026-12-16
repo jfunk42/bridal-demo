@@ -1,4 +1,5 @@
 export const purchasingRoutes = {
+  addSample: "/posTransactions",
   unissued: "/posTransactions/unissuedSpecialOrders",
   order: (id: number) => `/posTransactions/${id}`,
   targets: "/purchaseOrders/list",

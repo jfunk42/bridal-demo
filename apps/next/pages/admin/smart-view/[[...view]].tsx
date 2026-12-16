@@ -95,7 +95,7 @@ export default function SmartView({ worklist }: { worklist: boolean }) {
         return;
       }
       setPurchasingEnabled(true);
-      setSampleOrders(!hosted && session.sampleOrders === true);
+      setSampleOrders(session.sampleOrders === true);
       await refresh();
     }).catch(error => setLoadError(errorText(error)));
   }, []);

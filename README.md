@@ -384,4 +384,9 @@ Provision fictional special orders only in the exact `bridal-demo:purchasing`
 scope; do not import real orders. Then deploy with
 `BRIDAL_HOSTED_PURCHASING=1 npm run deploy`. Sign in to the hosted studio and open
 **Smart View → Unissued Special Orders**. The hosted studio uses its separate
-password, and the **Add test special orders** builder remains local-only.
+password. To enable **Add test special orders**, explicitly provision the
+inventory API's `demo_builder_gowns.sql` fixtures in the test inventory database
+and deploy with both `BRIDAL_HOSTED_PURCHASING=1` and `BRIDAL_HOSTED_ORDER_BUILDER=1`.
+The builder writes only fictional orders in the demo purchasing scope. Hosted
+orders persist and can be used to test PO actions; the local fake orders reset
+when the test API restarts.

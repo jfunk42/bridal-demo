@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadEnvFile } from "node:process";
-import { eligibleLines, purchasingEmployee, type Product, type Showroom } from "@bridal-demo/core";
+import { eligibleLines, purchasingEmployee, sampleAssociates, sampleContacts, type Product, type SampleSpecialOrder, type Showroom, type SpecialOrder } from "@bridal-demo/core";
 import type { ShowroomInput } from "./schemas.ts";
 import { z } from "zod";
 import { linkedLine, purchasingRetailer, targetSchema, validateOrder, type PurchasingGateway } from "./purchasing.ts";
@@ -59,6 +59,7 @@ export class InventoryError extends Error {
 
 export interface InventoryGateway {
   purchasing?: PurchasingGateway;
+  addSampleOrder?(input: SampleSpecialOrder): Promise<SpecialOrder>;
   catalog(products: Product[]): Promise<Product[]>;
   create(product: Product): Promise<Product>;
   setStock(product: Product, stock: number, version: number | undefined): Promise<Product>;
@@ -71,6 +72,7 @@ export const demoInventoryBase = "https://demo.jfunk42.com/inventory_api/";
 
 export class RemoteInventory implements InventoryGateway {
   purchasing?: PurchasingGateway;
+  addSampleOrder?: InventoryGateway["addSampleOrder"];
   private base: string;
   private token: string;
   constructor(base: string, token: string, purchasingMode: false | "local" | "hosted-demo" = false) {
@@ -85,6 +87,25 @@ export class RemoteInventory implements InventoryGateway {
       }
       if (purchasingMode === "hosted-demo" && this.base !== demoInventoryBase.slice(0, -1)) {
         throw new Error("Hosted special-order purchasing requires the jfunk42 demo inventory.");
+      }
+      if (purchasingMode === "hosted-demo") {
+        this.addSampleOrder = async input => {
+          const order = validateOrder(await this.request("/api/posTransactions", "POST", {
+            retailerId: purchasingRetailer, typeDescription: "Special Order",
+            orderDate: `${input.orderDate}T00:00:00Z`, eventDate: `${input.eventDate}T00:00:00Z`,
+            contactId: sampleContacts.indexOf(input.contact) + 1, employeeId: sampleAssociates.indexOf(input.associate) + 1,
+            percentPaid: input.percentPaid,
+            lineItems: input.items.map(item => ({
+              itemVendorItemName: `bridal-demo:builder-${item.gown}`, quantity: item.quantity, itemSize: item.size
+            }))
+          }));
+          if (!order || order.retailerId !== purchasingRetailer ||
+              order.order.lineItems.length !== input.items.length || order.order.contactName !== input.contact ||
+              order.order.employeeName !== input.associate || eligibleLines(order.order).length !== input.items.length) {
+            throw new InventoryError("Inventory did not confirm the test order. Check the worklist before retrying.");
+          }
+          return order.order;
+        };
       }
       this.purchasing = {
         orders: async () => {
@@ -149,6 +170,9 @@ export class RemoteInventory implements InventoryGateway {
       });
     } catch { throw new InventoryError("The inventory service is unreachable. No local stock fallback is used."); }
     if (!response.ok) {
+      if (response.status === 409 && path === "/api/posTransactions") {
+        throw new InventoryError("The demo order limit has been reached. No test order was added.", 409);
+      }
       if (response.status === 409) throw new InventoryError(path.includes("/purchaseOrders/") ?
         "The order or purchase order changed. Refresh the worklist before retrying." :
         "Inventory changed in another session. Reload the gown before saving.", 409);

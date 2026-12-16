@@ -1,17 +1,16 @@
 import Head from "next/head";
-import type { GetServerSideProps } from "next";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, sampleAssociates, sampleContacts, sampleGowns,
+import { api, purchasingRoutes, sampleAssociates, sampleContacts, sampleGowns, storefrontLinks,
   type SampleSpecialOrder, type SpecialOrder } from "@bridal-demo/core";
 
-const dashboard = "/admin/smart-view";
+const hosted = process.env.NEXT_PUBLIC_BRIDAL_PUBLIC === "1";
+const studio = hosted ? storefrontLinks(true).studio : "/admin/";
+const dashboard = `${studio}smart-view`;
 const worklist = `${dashboard}/unissued-special-orders`;
+const apiBase = hosted ? "/bridal/api" : undefined;
 const sizes = ["2", "4", "6", "8", "10", "12", "14", "16", "18", "20"];
 const sampleLine = { gown: 0, size: "10", quantity: 1 };
 const dayFromToday = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
-
-export const getServerSideProps: GetServerSideProps = async () =>
-  process.env.NEXT_PUBLIC_BRIDAL_PUBLIC === "1" ? { notFound: true } : { props: {} };
 
 export default function TestOrders() {
   const [session, setSession] = useState<{ authenticated: boolean; sampleOrders?: boolean }>();
@@ -30,7 +29,7 @@ export default function TestOrders() {
   useEffect(() => {
     setOrderDate(dayFromToday(0));
     setEventDate(dayFromToday(90));
-    void api<{ authenticated: boolean; sampleOrders?: boolean }>("/session")
+    void api<{ authenticated: boolean; sampleOrders?: boolean }>("/session", {}, apiBase)
       .then(setSession).catch(reason => setError(reason instanceof Error ? reason.message : "Unable to check the studio session."));
   }, []);
 
@@ -58,7 +57,7 @@ export default function TestOrders() {
       percentPaid: paid, items: items.map(({ gown, quantity, size }) => ({ gown, quantity, size }))
     };
     try {
-      setSaved(await api<SpecialOrder>("/posTransactions", { method: "POST", body: JSON.stringify(input) }));
+      setSaved(await api<SpecialOrder>(purchasingRoutes.addSample, { method: "POST", body: JSON.stringify(input) }, apiBase));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to add the test order.");
     } finally {
@@ -75,10 +74,11 @@ export default function TestOrders() {
         <div className="purchasing-heading"><div><a href={dashboard}>← Smart View</a><h1>Add test special orders</h1></div><a href={worklist}>Open unissued worklist</a></div>
         {error && <p className="error" role="alert">{error}</p>}
         {!session && !error && <p role="status">Checking studio session…</p>}
-        {session && !session.authenticated && <p>Sign in to the <a href="/admin">studio</a> to continue.</p>}
-        {session?.authenticated && !session.sampleOrders && <p>This builder is only available with the isolated test API.</p>}
-        {session?.sampleOrders && <>
-          <p>Use fictional orders to try filtering and purchasing. Everything resets when the test API restarts.</p>
+        {session && !session.authenticated && <p>Sign in to the <a href={studio}>studio</a> to continue.</p>}
+        {session?.authenticated && !session.sampleOrders && <p>The test order builder is disabled in this studio.</p>}
+        {session?.authenticated && session.sampleOrders && <>
+          <p>Use fictional orders to try filtering and purchasing. {hosted ? "Test orders persist in demo inventory and appear in Smart View." :
+            "Everything resets when the test API restarts."}</p>
           {saved && <p role="status">Created SO #{saved.trxNumber} with {saved.lineItems.length} line(s). <a href={worklist}>View unissued orders</a></p>}
           <form onSubmit={submit} className="purchasing-list purchasing-test-form">
             <fieldset disabled={busy}>

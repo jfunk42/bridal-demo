@@ -22,10 +22,14 @@ function environment(t: TestContext) {
 }
 const origin = { Origin: "https://demo.jfunk42.com" };
 
-test("hosted purchasing is opt-in, authenticated, same-origin and never exposes the sample builder", async t => {
+test("hosted purchasing and the sample builder require separate opt-ins and same-origin studio auth", async t => {
   const env = environment(t);
   const enabled = { ...env, BRIDAL_HOSTED_PURCHASING: "1" };
-  const inventory = Object.assign(new TestInventory(snapshot.products), { purchasing: testPurchasing() });
+  const builder = { ...enabled, BRIDAL_HOSTED_ORDER_BUILDER: "1" };
+  const purchasing = testPurchasing();
+  const inventory = Object.assign(new TestInventory(snapshot.products), {
+    purchasing, addSampleOrder: async (input: Parameters<typeof purchasing.addSample>[0]) => purchasing.addSample(input)
+  });
   const api = createPublicApi(() => inventory);
   const request = (path: string, init?: RequestInit) =>
     new Request(`https://demo.jfunk42.com/bridal/api/wp-json/bridal/v1${path}`, init);
@@ -48,7 +52,21 @@ test("hosted purchasing is opt-in, authenticated, same-origin and never exposes 
   assert.equal((await api.fetch(post(create, [{ id: 3 }], "https://elsewhere.test"), enabled)).status, 403);
   assert.equal((await api.fetch(post(create, [{ id: 3 }], origin.Origin), enabled)).status, 200);
   assert.equal((await (await api.fetch(orders(), enabled)).json()).total, 1);
-  assert.equal((await api.fetch(post("/posTransactions", {}, origin.Origin), enabled)).status, 404);
+  const sample = {
+    contact: "Sample Contact B", associate: "Morgan Reed", orderDate: "2026-01-15", eventDate: "2027-06-20",
+    percentPaid: 25, items: [{ gown: 1, quantity: 2, size: "12" }]
+  };
+  const sampleRequest = () => post(purchasingRoutes.addSample, sample, origin.Origin);
+  assert.equal((await api.fetch(sampleRequest(), enabled)).status, 404);
+  assert.equal((await api.fetch(request(purchasingRoutes.addSample, { method: "POST", headers: origin, body: JSON.stringify(sample) }), builder)).status, 401);
+  assert.deepEqual(await (await api.fetch(request("/session", { headers }), builder)).json(),
+    { authenticated: true, purchasing: true, sampleOrders: true });
+  assert.equal((await api.fetch(post(purchasingRoutes.addSample, sample, "https://elsewhere.test"), builder)).status, 403);
+  assert.equal((await api.fetch(post(purchasingRoutes.addSample, { ...sample, retailerId: "other" }, origin.Origin), builder)).status, 400);
+  const added = await api.fetch(sampleRequest(), builder);
+  assert.equal(added.status, 201);
+  assert.equal((await added.json()).lineItems[0].inventoryItem.name, "Garden Lace");
+  assert.equal((await (await api.fetch(orders(), builder)).json()).total, 2);
   assert.equal((await api.fetch(post("/orders", {}, origin.Origin), enabled)).status, 405);
 });
 
